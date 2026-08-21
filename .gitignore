@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+coverage/
+.bun/
+
+# Eval reports are committed on purpose (see eval/README.md) — only scratch
+# output from local runs is ignored.
+eval/reports/*.local.json
+.DS_Store

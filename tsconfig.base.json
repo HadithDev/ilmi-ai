@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "lib": ["ESNext"],
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+
+    "strict": true,
+    // Indexing an array or record can always miss. Without this, `arr[0]` is
+    // typed as present, which is exactly the bug that shows up in retrieval
+    // code where "the top result" may not exist.
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
+
+    "skipLibCheck": true,
+    // `bun` for the runtime globals; `node` for the process/signal types Bun
+    // implements but does not itself declare (SIGTERM handling on shutdown).
+    "types": ["bun", "node"]
+  }
+}
