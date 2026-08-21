@@ -1,0 +1,34 @@
+{
+  "family": "ilmi-migrate",
+  "requiresCompatibilities": ["EC2"],
+  "networkMode": "bridge",
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::307299358414:role/ilmiTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "migrate",
+      "image": "307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server:dev_stable",
+      "essential": true,
+      "cpu": 256,
+      "memoryReservation": 256,
+      "memory": 512,
+      "command": ["bun", "run", "dist/migrate.js"],
+      "environment": [{ "name": "NODE_ENV", "value": "production" }],
+      "secrets": [
+        {
+          "name": "DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:DATABASE_URL::"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-migrate",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}

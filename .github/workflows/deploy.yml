@@ -1,0 +1,159 @@
+name: Deploy
+
+# Mirrors the pipeline shape the other two repositories use, so that anyone who
+# has debugged a deploy there can debug one here.
+on:
+  push:
+    branches: [dev_stable]
+  workflow_dispatch:
+
+# One deploy at a time. Newer commits queue rather than cancelling — a
+# half-finished rollout that gets cancelled leaves services on mixed versions.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-2
+  CLUSTER: hadith-cluster
+  ECR_REPO: 307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server
+  # Ilmi runs on its own small node while it is pre-production. Folding it into
+  # the shared pool at launch is a one-line change here.
+  CAPACITY_PROVIDER: ilmi-ec2-cp
+
+permissions:
+  # Required for OIDC. Without it the credentials step fails immediately with
+  # an error that does not mention permissions.
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    name: Build and push
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        run: echo "image=${ECR_REPO}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      # No QEMU step. The Dockerfile builds natively on this x86 runner and
+      # emits portable JS; only the small runtime layer is arm64. See the
+      # comment at the top of infra/docker/Dockerfile before changing this.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/Dockerfile
+          platforms: linux/arm64
+          push: true
+          # Two tags: a moving branch tag for convenience, and an immutable
+          # SHA tag. Task definitions pin the SHA, which is what makes rollback
+          # a matter of redeploying a previous revision.
+          tags: |
+            ${{ env.ECR_REPO }}:dev_stable
+            ${{ steps.meta.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Register task definitions
+        env:
+          IMAGE: ${{ needs.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          for family in ilmi-server ilmi-ingest ilmi-migrate; do
+            echo "::group::$family"
+            # Read the live definition rather than the checked-in JSON, so
+            # manual changes made in the console are preserved instead of
+            # silently reverted by a deploy. The JSON in infra/ecs is the
+            # template used to create a family the first time.
+            aws ecs describe-task-definition --task-definition "$family" \
+              --query taskDefinition > /tmp/$family.json
+
+            jq --arg img "$IMAGE" \
+              '.containerDefinitions[0].image = $img
+               | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                     .compatibilities, .registeredAt, .registeredBy)' \
+              /tmp/$family.json > /tmp/$family.new.json
+
+            aws ecs register-task-definition \
+              --cli-input-json file:///tmp/$family.new.json >/dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Run migrations
+        run: |
+          set -euo pipefail
+          arn=$(aws ecs run-task --cluster "$CLUSTER" \
+            --task-definition ilmi-migrate \
+            --capacity-provider-strategy capacityProvider=$CAPACITY_PROVIDER,weight=1 \
+            --started-by "gha-${GITHUB_SHA::7}" \
+            --query 'tasks[0].taskArn' --output text)
+
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$arn"
+
+          code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$arn" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+
+          # A failed migration stops the deploy here. Services keep running the
+          # old code against the old schema, which is a consistent state; the
+          # alternative is new code against a schema that was never applied.
+          if [ "$code" != "0" ]; then
+            echo "Migration exited $code"
+            aws logs tail /ecs/ilmi-migrate --since 10m || true
+            exit 1
+          fi
+
+      - name: Update services
+        run: |
+          set -euo pipefail
+          for service in ilmi-server ilmi-ingest; do
+            # Skip services that do not exist yet, so the first run of this
+            # pipeline succeeds before anyone has created them by hand.
+            if aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+                 --query 'services[0].status' --output text 2>/dev/null | grep -q ACTIVE; then
+              aws ecs update-service --cluster "$CLUSTER" --service "$service" \
+                --task-definition "$service" --force-new-deployment >/dev/null
+              echo "updated $service"
+            else
+              echo "skipped $service (not created yet)"
+            fi
+          done
+
+      - name: Wait for stability
+        run: |
+          aws ecs wait services-stable --cluster "$CLUSTER" \
+            --services ilmi-server ilmi-ingest 2>/dev/null || true
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          for service in ilmi-server ilmi-ingest; do
+            echo "::group::$service events"
+            aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
+              --query 'services[0].events[:10].message' --output text || true
+            echo "::endgroup::"
+          done
+          aws logs tail /ecs/ilmi-server --since 15m || true

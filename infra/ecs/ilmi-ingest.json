@@ -1,0 +1,46 @@
+{
+  "family": "ilmi-ingest",
+  "requiresCompatibilities": ["EC2"],
+  "networkMode": "bridge",
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::307299358414:role/ilmiTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "ingest",
+      "image": "307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server:dev_stable",
+      "essential": true,
+      "cpu": 256,
+      "memoryReservation": 512,
+      "memory": 1536,
+      "command": ["bun", "run", "dist/ingest.js"],
+      "environment": [
+        { "name": "NODE_ENV", "value": "production" },
+        { "name": "LOG_LEVEL", "value": "info" },
+        { "name": "NEO4J_URI", "value": "bolt://neo4j.ilmi.internal:7687" },
+        { "name": "NEO4J_USER", "value": "neo4j" },
+        { "name": "REDIS_HOST", "value": "redis.ilmi.internal" },
+        { "name": "REDIS_PORT", "value": "6379" },
+        { "name": "INGEST_CONCURRENCY", "value": "4" }
+      ],
+      "secrets": [
+        {
+          "name": "NEO4J_PASSWORD",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:NEO4J_PASSWORD::"
+        },
+        {
+          "name": "ANTHROPIC_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:ANTHROPIC_API_KEY::"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-ingest",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}
