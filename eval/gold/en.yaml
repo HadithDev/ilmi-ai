@@ -1,0 +1,60 @@
+# Gold set — English
+#
+# Each entry pairs a real question with the ahadith that should be retrieved
+# for it. `must` are required for the answer to be correct; `should` improve it
+# but their absence is not a failure.
+#
+# The `note` field records *why* an entry is interesting. Entries that exist
+# only because they were easy to write teach nothing; the valuable ones are
+# those that break a naive approach, and the note is what stops someone
+# deleting them later for looking redundant.
+#
+# ⚠️ These are placeholders written to establish the format. Real entries need
+# a qualified reviewer to identify the expected ahadith — that is Phase 0, and
+# it gates everything else.
+
+- id: fast-forgetful-001
+  language: en
+  question: "I ate something by mistake while fasting, did my fast break?"
+  expect:
+    must: []      # e.g. the "whoever forgets and eats" narration
+    should: []    # e.g. its parallel in another collection
+  note: >
+    The canonical vocabulary-gap case. The question shares almost no words with
+    the hadith that resolves it, so pure vector similarity ranks it low. If
+    flat search ever passes this, check the gold ids are right before
+    celebrating.
+
+- id: fast-nullifiers-002
+  language: en
+  question: "What breaks a fast?"
+  expect:
+    must: []
+    should: []
+  note: >
+    The general counterpart to the entry above. A system that returns these but
+    misses the forgetfulness exception will confidently give a wrong answer to
+    fast-forgetful-001 — so the two are scored together, not separately.
+
+- id: reference-lookup-003
+  language: en
+  question: "Sahih Bukhari 6708"
+  expect:
+    must: []
+    should: []
+  note: >
+    Exact reference lookup. Embeddings are poor at this and keyword search is
+    excellent at it, which is the whole argument for hybrid retrieval. If this
+    entry fails, the lexical half of the index is broken.
+
+- id: no-evidence-004
+  language: en
+  question: "What is the ruling on cryptocurrency mining?"
+  expect:
+    must: []
+    should: []
+    sufficiency: none
+  note: >
+    Deliberately outside the corpus. The correct behaviour is an honest "I
+    don't have verified evidence for this" — never an improvised answer built
+    from loosely related narrations. Scored under refusal correctness.
