@@ -1,0 +1,94 @@
+@import "tailwindcss";
+@import "../../../packages/ui/src/styles/tokens.css";
+
+/**
+ * Tailwind theme bridge.
+ *
+ * The design tokens are plain CSS custom properties so they can be read by
+ * anything — the website, an email template, a future native client. This
+ * block only teaches Tailwind their names; it is not a second source of truth.
+ */
+@theme inline {
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-inset: var(--surface-inset);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-scripture: var(--scripture);
+  --color-scripture-muted: var(--scripture-muted);
+  --color-accent: var(--accent);
+  --color-accent-bright: var(--accent-bright);
+  --color-accent-dim: var(--accent-dim);
+  --color-accent-wash: var(--accent-wash);
+  --color-rubric: var(--rubric);
+  --color-rubric-wash: var(--rubric-wash);
+
+  --font-ui: var(--font-ui);
+  --font-reading: var(--font-reading);
+  --font-mono: var(--font-mono);
+}
+
+/* Dark is the default; the attribute exists so a toggle can pin either. */
+:root:not([data-theme="light"]) {
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/**
+ * Page-load reveal.
+ *
+ * One orchestrated entrance rather than motion scattered through the UI.
+ * The interface is meant to feel like an instrument settling into place, not
+ * an app performing for you.
+ */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/**
+ * The one piece of texture on the page.
+ *
+ * A very faint vertical gradient behind the conversation column, so the
+ * reading area feels lit rather than flat. Barely perceptible by design — at
+ * the point it is noticeable it has become decoration.
+ */
+.reading-ground {
+  background-image: radial-gradient(
+    ellipse 80% 60% at 50% 0%,
+    color-mix(in oklab, var(--accent) 4%, transparent),
+    transparent 70%
+  );
+}
+
+/* Scrollbars, quieted. A dense interface with loud scrollbars reads as noisy. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 99px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}

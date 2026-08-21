@@ -1,0 +1,110 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { cn, GradeChip, ScriptureBlock } from "@ilmi/ui";
+
+
+import type { MockCitation } from "../lib/mock";
+
+/**
+ * One piece of evidence, in the margin.
+ *
+ * These are the reason the product exists, so they get a column of their own
+ * rather than a row of chips beneath the answer. The numeral ties the card to
+ * its reference marker in the prose, the way an apparatus ties a gloss to the
+ * text it comments on.
+ *
+ * The original Arabic is shown by default and the translation is expandable.
+ * That ordering is deliberate: the Arabic is the hadith; a translation, even a
+ * verified one, is a reading of it.
+ */
+export function SourceCard({
+  index,
+  citation,
+  active,
+}: {
+  index: number;
+  citation: MockCitation;
+  active?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const translations = (["en", "ur"] as const).filter((lang) => citation.text[lang]);
+
+  return (
+    <article
+      className={cn(
+        "group relative rounded border bg-surface transition-colors duration-200",
+        active ? "border-accent/50 bg-accent-wash/40" : "border-line hover:border-line-strong",
+      )}
+    >
+      {/* Marker rail — the tie back to the reference in the prose. */}
+      <div
+        aria-hidden
+        className={cn(
+          "absolute -start-px top-4 flex h-6 w-6 -translate-x-1/2 items-center justify-center",
+          "rounded-full border font-mono text-[0.625rem] tabular",
+          active
+            ? "border-accent bg-accent text-ground"
+            : "border-line-strong bg-raised text-ink-muted",
+        )}
+      >
+        {index}
+      </div>
+
+      <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
+        <div className="min-w-0">
+          <p className="truncate font-mono text-xs tracking-wide text-ink">{citation.reference}</p>
+          <p className="mt-1 truncate text-xs text-ink-faint">
+            Narrated by {citation.narrator}
+          </p>
+        </div>
+        <GradeChip grade={citation.grade} className="shrink-0" />
+      </header>
+
+      {citation.text.ar && (
+        <div className="border-t border-line/60 px-5 py-4">
+          <ScriptureBlock script="ar">{citation.text.ar}</ScriptureBlock>
+        </div>
+      )}
+
+      {translations.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setExpanded((open) => !open)}
+            aria-expanded={expanded}
+            className={cn(
+              "flex w-full items-center justify-between gap-2 border-t border-line/60 px-5 py-2.5",
+              "font-mono text-[0.6875rem] tracking-wider uppercase",
+              "text-ink-faint transition-colors hover:text-accent",
+            )}
+          >
+            <span>{expanded ? "Hide" : "Show"} translation</span>
+            <ChevronDown
+              aria-hidden
+              className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+            />
+          </button>
+
+          {expanded && (
+            <div className="space-y-4 border-t border-line/60 px-5 py-4">
+              {translations.map((lang) => (
+                <div key={lang}>
+                  <p className="mb-2 font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+                    {lang === "en" ? "English" : "اردو"}
+                  </p>
+                  <ScriptureBlock script={lang}>{citation.text[lang]!}</ScriptureBlock>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <footer className="border-t border-line/60 px-5 py-2.5">
+        <p className="text-xs text-ink-faint">
+          <span className="text-accent/70">Cited for</span> {citation.usedFor}
+        </p>
+      </footer>
+    </article>
+  );
+}
