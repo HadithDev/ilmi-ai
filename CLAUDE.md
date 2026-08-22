@@ -78,9 +78,13 @@ was produced. This overrides any default footer or trailer behaviour a tooling h
 otherwise add.
 
 Commit in **coherent, self-contained steps** rather than one large drop — one commit per package or
-feature, each leaving the workspace typechecking. Default branch for this repository is
-`dev_stable`, matching the other two repositories in this workspace. Commit and push only when
-asked.
+feature, each leaving the workspace typechecking. Commit and push only when asked.
+
+The default branch is **`main`**. This deliberately differs from the other two repositories in this
+workspace, which use `dev_stable`. Three things follow the branch name and must move together: the
+CI trigger in `.github/workflows/deploy.yml`, the moving image tag pushed alongside the SHA tag, and
+the placeholder image in `infra/ecs/*.json`. Change one without the others and the pipeline stops
+firing silently.
 
 ## Domain modelling — strategic DDD only
 

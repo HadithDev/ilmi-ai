@@ -7,7 +7,7 @@
   "containerDefinitions": [
     {
       "name": "migrate",
-      "image": "307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server:dev_stable",
+      "image": "307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server:main",
       "essential": true,
       "cpu": 256,
       "memoryReservation": 256,

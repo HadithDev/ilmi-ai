@@ -4,7 +4,7 @@ name: Deploy
 # has debugged a deploy there can debug one here.
 on:
   push:
-    branches: [dev_stable]
+    branches: [main]
   workflow_dispatch:
 
 # One deploy at a time. Newer commits queue rather than cancelling — a
@@ -61,7 +61,7 @@ jobs:
           # SHA tag. Task definitions pin the SHA, which is what makes rollback
           # a matter of redeploying a previous revision.
           tags: |
-            ${{ env.ECR_REPO }}:dev_stable
+            ${{ env.ECR_REPO }}:main
             ${{ steps.meta.outputs.image }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
