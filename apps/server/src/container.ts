@@ -3,8 +3,7 @@
  *
  * Every long-lived dependency is constructed here, once, at boot — and passed
  * down explicitly. Not a DI framework: just one place where the object graph
- * is assembled, so that reading this file tells you what the server actually
- * depends on.
+ * is assembled, so reading this file tells you what the server depends on.
  *
  * The payoff is testability. A test builds a container with fakes and gets a
  * fully working app without a network, a graph, or an API key.
@@ -12,10 +11,13 @@
 
 import {
   createAgent,
+  createDb,
+  createFixtureAgent,
   createGraphClient,
   createLlmClient,
   createRetriever,
   type Agent,
+  type Database,
   type GraphClient,
   type LlmClient,
 } from "@ilmi/core";
@@ -23,6 +25,7 @@ import type { Env } from "./config/env.ts";
 
 export interface Container {
   env: Env;
+  db: Database;
   graph: GraphClient;
   llm: LlmClient;
   agent: Agent;
@@ -31,6 +34,8 @@ export interface Container {
 }
 
 export function createContainer(env: Env): Container {
+  const { db, close: closeDb } = createDb({ url: env.DATABASE_URL });
+
   const graph = createGraphClient({
     uri: env.NEO4J_URI,
     user: env.NEO4J_USER,
@@ -50,15 +55,20 @@ export function createContainer(env: Env): Container {
     },
   });
 
-  const agent = createAgent({ llm, retriever });
+  // Retrieval and generation are not built yet, so the real agent throws. In
+  // development the fixture agent stands in, which is what makes the interface
+  // reviewable before the hardest part of the system exists. It refuses to
+  // construct in production, and `loadEnv` refuses the flag there too.
+  const agent = env.ILMI_FIXTURE_AGENT ? createFixtureAgent() : createAgent({ llm, retriever });
 
   return {
     env,
+    db,
     graph,
     llm,
     agent,
     async shutdown() {
-      await graph.close();
+      await Promise.allSettled([graph.close(), closeDb()]);
     },
   };
 }

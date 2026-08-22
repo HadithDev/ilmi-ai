@@ -16,7 +16,75 @@
  * irreplaceable data in the system, and the only reason it needs backups.
  */
 
-import { index, jsonb, pgTable, text, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  index,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Accounts
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * A person who can sign in.
+ *
+ * Deliberately minimal. Asking a religious question is a private act, so the
+ * system collects an identifier and nothing else — no profile, no analytics
+ * identity, no third-party linkage.
+ */
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: varchar("email", { length: 320 }).notNull(),
+    /** Argon2id, produced by Bun.password. Never a plain hash. */
+    passwordHash: text("password_hash").notNull(),
+    displayName: varchar("display_name", { length: 120 }),
+    /** Preferred answer language. A hint, overridable per question. */
+    language: varchar("language", { length: 2 }).notNull().default("en"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Lower-cased at the application boundary, so uniqueness here is genuine
+    // rather than defeated by capitalisation.
+    uniqueIndex("users_email_idx").on(table.email),
+  ],
+);
+
+/**
+ * An active sign-in.
+ *
+ * Opaque server-side sessions rather than self-contained tokens: a session can
+ * be revoked the moment it needs to be, which a stateless JWT cannot do
+ * without building the revocation list this table already is.
+ *
+ * Only the hash of the token is stored. A leaked database therefore does not
+ * hand over usable sessions.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("sessions_token_idx").on(table.tokenHash),
+    index("sessions_user_idx").on(table.userId),
+  ],
+);
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Conversations
@@ -100,6 +168,8 @@ export const feedback = pgTable(
   (table) => [index("feedback_kind_idx").on(table.kind, table.createdAt)],
 );
 
+export type User = typeof users.$inferSelect;
+export type Session = typeof sessions.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Feedback = typeof feedback.$inferSelect;

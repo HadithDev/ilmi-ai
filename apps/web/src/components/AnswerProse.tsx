@@ -16,24 +16,48 @@ export function AnswerProse({
   text,
   activeCitation,
   onCitationHover,
+  streaming = false,
 }: {
   text: string;
   activeCitation: number | null;
   onCitationHover: (index: number | null) => void;
+  /** Shows a caret at the end while tokens are still arriving. */
+  streaming?: boolean;
 }) {
+  const paragraphs = text.split("\n\n");
+
+  // Before the first token lands there is nothing to render but the answer is
+  // not empty — a pulsing placeholder reads as "working", where an empty
+  // column reads as "broken".
+  if (streaming && text.length === 0) {
+    return (
+      <div className="space-y-3" aria-live="polite" aria-busy="true">
+        <span className="block h-4 w-3/4 animate-pulse rounded bg-line" />
+        <span className="block h-4 w-full animate-pulse rounded bg-line" />
+        <span className="block h-4 w-5/6 animate-pulse rounded bg-line" />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      {text.split("\n\n").map((paragraph, paragraphIndex) => (
+    <div className="space-y-5" aria-live="polite">
+      {paragraphs.map((paragraph, paragraphIndex) => (
         <p
           key={paragraphIndex}
           className={cn(
             "font-reading text-[1.0625rem] leading-[1.7] text-ink",
             // The closing paragraph is always the scholar referral; it is
             // advice about the answer rather than part of it, so it sits back.
-            paragraphIndex === text.split("\n\n").length - 1 && "text-ink-muted",
+            !streaming && paragraphIndex === paragraphs.length - 1 && "text-ink-muted",
           )}
         >
           {renderWithMarkers(paragraph, activeCitation, onCitationHover)}
+          {streaming && paragraphIndex === paragraphs.length - 1 && (
+            <span
+              aria-hidden
+              className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-pulse bg-accent"
+            />
+          )}
         </p>
       ))}
     </div>

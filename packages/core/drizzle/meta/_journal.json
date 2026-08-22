@@ -8,6 +8,13 @@
       "when": 1787380215257,
       "tag": "0000_whole_luckman",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1787380748067,
+      "tag": "0001_red_husk",
+      "breakpoints": true
     }
   ]
 }

@@ -32,6 +32,24 @@ const EnvSchema = z.object({
   // ── Postgres (conversations, feedback — not hadith data) ─────────────────
   DATABASE_URL: z.string().min(1),
 
+  // ── Sessions ─────────────────────────────────────────────────────────────
+  // Not currently used to sign anything — sessions are opaque random tokens
+  // stored server-side — but required so an environment cannot reach
+  // production without one configured, ahead of any signed cookie being added.
+  SESSION_SECRET: z.string().min(32),
+
+  /**
+   * Serve fixture answers instead of running the agent.
+   *
+   * Retrieval is not built, so without this the interface cannot be exercised
+   * at all. Refused outright in production: a canned answer to a religious
+   * question must never reach a user.
+   */
+  ILMI_FIXTURE_AGENT: z
+    .string()
+    .optional()
+    .transform((value) => value === "true"),
+
   // ── Channels ─────────────────────────────────────────────────────────────
   // Optional: a channel is simply unavailable if its token is absent, which
   // is the correct behaviour in development.
@@ -52,5 +70,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new ConfigError(`Invalid environment configuration:\n${problems}`);
   }
 
-  return parsed.data;
+  const env = parsed.data;
+
+  // Belt and braces. The fixture agent refuses to construct in production on
+  // its own, but failing here means the mistake surfaces at boot with a clear
+  // message rather than on the first question somebody asks.
+  if (env.NODE_ENV === "production" && env.ILMI_FIXTURE_AGENT) {
+    throw new ConfigError("ILMI_FIXTURE_AGENT cannot be enabled in production");
+  }
+
+  return env;
 }

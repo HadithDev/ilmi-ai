@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { cn } from "@ilmi/ui";
-import type { MockTurn } from "../lib/mock";
+
 
 /**
  * How the evidence was reached.
@@ -13,7 +13,11 @@ import type { MockTurn } from "../lib/mock";
  *
  * Collapsed by default — it is an instrument panel, not part of the reading.
  */
-export function TraversalTrace({ traversal }: { traversal: MockTurn["traversal"] }) {
+export function TraversalTrace({
+  traversal,
+}: {
+  traversal: Array<{ from: string; edge: string; to: string; status: string }>;
+}) {
   const [open, setOpen] = useState(false);
 
   return (

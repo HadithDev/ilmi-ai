@@ -3,7 +3,19 @@ import { ChevronDown } from "lucide-react";
 import { cn, GradeChip, ScriptureBlock } from "@ilmi/ui";
 
 
-import type { MockCitation } from "../lib/mock";
+
+/** What a card needs to render. Kept local rather than importing the contract
+ *  type, because a stored citation and a live one differ slightly and the card
+ *  should not care which it was given. */
+export interface CardCitation {
+  hadithId: string;
+  reference: string;
+  collection: string;
+  grade: string;
+  text: { ar?: string | undefined; ur?: string | undefined; en?: string | undefined };
+  narrator?: string | undefined;
+  usedFor: string;
+}
 
 /**
  * One piece of evidence, in the margin.
@@ -23,7 +35,7 @@ export function SourceCard({
   active,
 }: {
   index: number;
-  citation: MockCitation;
+  citation: CardCitation;
   active?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -53,9 +65,11 @@ export function SourceCard({
       <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
         <div className="min-w-0">
           <p className="truncate font-mono text-xs tracking-wide text-ink">{citation.reference}</p>
-          <p className="mt-1 truncate text-xs text-ink-faint">
-            Narrated by {citation.narrator}
-          </p>
+          {citation.narrator && (
+            <p className="mt-1 truncate text-xs text-ink-faint">
+              Narrated by {citation.narrator}
+            </p>
+          )}
         </div>
         <GradeChip grade={citation.grade} className="shrink-0" />
       </header>

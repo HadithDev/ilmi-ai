@@ -24,13 +24,37 @@ export interface DbConfig {
   maxConnections?: number;
 }
 
+/**
+ * Is this database on the local machine?
+ *
+ * Exported so the migration entrypoint, which opens its own connection, uses
+ * the same rule. Duplicating it once already produced a migration that could
+ * not run locally.
+ *
+ * Used only to relax the TLS requirement. Anything that is not plainly
+ * loopback is treated as remote and must present a valid certificate — a
+ * hostname that merely looks local does not qualify.
+ */
+export function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
 export function createDb(config: DbConfig) {
   const sql = postgres(config.url, {
     max: config.maxConnections ?? 10,
-    // RDS enforces TLS (`rds.force_ssl=1`). Certificates are verified against
-    // the system CA store — the upstream app sets `PGSSLMODE=no-verify`, which
-    // encrypts without authenticating the server, and that is not copied here.
-    ssl: "require",
+    // RDS enforces TLS (`rds.force_ssl=1`), and certificates are verified
+    // against the system CA store — the upstream app sets `PGSSLMODE=no-verify`,
+    // which encrypts without authenticating the server; that is not copied here.
+    //
+    // A local Postgres container has no TLS at all, so requiring it would make
+    // development impossible. The exemption is limited to loopback, which
+    // cannot be reached across a network.
+    ssl: isLoopback(config.url) ? false : "require",
     idle_timeout: 30,
     connect_timeout: 10,
   });

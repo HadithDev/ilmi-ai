@@ -12,6 +12,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { isLoopback } from "./client.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -21,11 +22,18 @@ if (!url) {
 
 // A dedicated single connection: the migrator serialises anyway, and a pool
 // here risks a second connection holding a lock the first is waiting on.
-const sql = postgres(url, { max: 1, ssl: "require" });
+// Same TLS rule as the application connection. RDS requires it; a local
+// container has none.
+const sql = postgres(url, { max: 1, ssl: isLoopback(url) ? false : "require" });
 
 try {
   console.log(JSON.stringify({ level: "info", message: "running migrations" }));
-  await migrate(drizzle(sql), { migrationsFolder: "./drizzle" });
+  // Resolved against this file rather than the working directory, so the
+  // migration runs the same way from a package script, the repo root, and the
+  // container where the bundle sits somewhere else entirely.
+  await migrate(drizzle(sql), {
+    migrationsFolder: new URL("../../drizzle", import.meta.url).pathname,
+  });
   console.log(JSON.stringify({ level: "info", message: "migrations complete" }));
   await sql.end();
   process.exit(0);

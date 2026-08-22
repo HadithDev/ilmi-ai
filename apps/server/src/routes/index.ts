@@ -8,19 +8,31 @@
 
 import type { Hono } from "hono";
 import type { AppEnv } from "../app.ts";
+import { requireAuth } from "../middleware/auth.ts";
 import { health } from "./health.ts";
+import { auth } from "./auth.ts";
 import { ask } from "./ask.ts";
+import { conversations } from "./conversations.ts";
 import { telegram } from "../channels/telegram.ts";
 
 export function registerRoutes(app: Hono<AppEnv>): void {
   // Operational endpoints, unauthenticated and unversioned.
   app.route("/", health);
 
-  // The product API. Versioned from the first commit: external consumers are
-  // an explicit goal, and retrofitting a version prefix once integrations
-  // exist means breaking them.
-  app.route("/v1", ask);
+  // Sign-in is necessarily reachable without a session.
+  app.route("/v1", auth);
 
-  // Channel webhooks. Each verifies its own provider signature.
+  // Everything else requires one. Applied as a prefix guard rather than
+  // per-route, so a new route is protected by default — forgetting to add a
+  // guard is a much easier mistake than forgetting to remove one.
+  app.use("/v1/ask", requireAuth);
+  app.use("/v1/ask/*", requireAuth);
+  app.use("/v1/conversations", requireAuth);
+  app.use("/v1/conversations/*", requireAuth);
+
+  app.route("/v1", ask);
+  app.route("/v1", conversations);
+
+  // Channel webhooks verify their own provider signature instead.
   app.route("/channels/telegram", telegram);
 }

@@ -10,9 +10,11 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { requestId } from "./middleware/request-id.ts";
+import { withSession } from "./middleware/auth.ts";
 import { errorHandler } from "./middleware/error.ts";
 import { registerRoutes } from "./routes/index.ts";
 import type { Container } from "./container.ts";
+import type { AuthedUser } from "@ilmi/core";
 
 /**
  * Values available on every request context.
@@ -24,6 +26,8 @@ export interface AppEnv {
   Variables: {
     requestId: string;
     container: Container;
+    /** Null on anonymous requests. `requireAuth` narrows it for guarded routes. */
+    user: AuthedUser | null;
   };
 }
 
@@ -46,12 +50,19 @@ export function createApp(container: Container) {
   app.use(
     "/v1/*",
     cors({
+      // Reflected rather than wildcarded because the API carries session
+      // cookies, and `*` is invalid with credentials. In production this
+      // should be an allow-list of the two frontend origins.
       origin: (origin) => origin,
       allowHeaders: ["Content-Type", "Authorization", "x-request-id"],
       allowMethods: ["GET", "POST", "OPTIONS"],
       credentials: true,
     }),
   );
+
+  // Resolve the session before routing, so any handler can ask who is
+  // making the request even when it does not require an answer.
+  app.use("*", withSession);
 
   registerRoutes(app);
 

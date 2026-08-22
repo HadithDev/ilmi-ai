@@ -12,12 +12,18 @@
     "typecheck": "bun run --filter '*' typecheck",
     "test": "bun test",
     "eval": "bun run --filter '@ilmi/eval' run",
-    "smoke:infra": "bun run scripts/smoke-infra.ts"
+    "smoke:infra": "bun run scripts/smoke-infra.ts",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:migrate": "bun run --filter @ilmi/core db:migrate",
+    "seed": "bun run scripts/seed-dev.ts"
   },
   "devDependencies": {
     "@ilmi/core": "workspace:*",
     "@types/bun": "latest",
     "@types/node": "^26.2.0",
+    "drizzle-orm": "^0.45.2",
+    "postgres": "^3.4.9",
     "typescript": "^5.6.3"
   },
   "engines": {

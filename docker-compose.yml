@@ -1,0 +1,72 @@
+# Local development dependencies.
+#
+# Production uses managed and dedicated instances — RDS, a Graviton box for
+# Neo4j — so this file exists only to give a developer the same interfaces
+# locally. Versions are pinned to match production, because a query that works
+# on one major version and not another is a miserable thing to discover in a
+# deploy.
+
+services:
+  postgres:
+    # Matches the production RDS engine version.
+    image: postgres:15.18-alpine
+    container_name: ilmi-postgres
+    environment:
+      POSTGRES_USER: ilmi
+      POSTGRES_PASSWORD: ilmi_dev
+      POSTGRES_DB: ilmi
+    ports:
+      - "5433:5432" # 5433 to avoid colliding with a local Postgres install
+    volumes:
+      - ilmi-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Depended on by the app so `docker compose up` does not report ready
+      # before the database can actually accept a connection.
+      test: ["CMD-SHELL", "pg_isready -U ilmi -d ilmi"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  neo4j:
+    # 5.x is required for native vector indexes; without them the whole
+    # retrieval design needs a separate vector store.
+    image: neo4j:5.26-community
+    container_name: ilmi-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/ilmi_dev_password
+      NEO4J_PLUGINS: '["apoc"]'
+      # Small heap: a laptop does not need production sizing, and the default
+      # will happily reserve several gigabytes.
+      NEO4J_server_memory_heap_max__size: 1G
+      NEO4J_server_memory_pagecache_size: 512M
+    ports:
+      - "7474:7474" # browser
+      - "7687:7687" # bolt
+    volumes:
+      - ilmi-neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: ilmi-redis
+    # appendonly matches the production box, so queue durability behaves the
+    # same way locally.
+    command: redis-server --appendonly yes
+    ports:
+      - "6380:6379" # 6380 to avoid colliding with a local Redis
+    volumes:
+      - ilmi-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  ilmi-pgdata:
+  ilmi-neo4jdata:
+  ilmi-redisdata:
