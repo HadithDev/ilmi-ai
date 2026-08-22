@@ -8,8 +8,7 @@
     "./graph": "./src/graph/index.ts",
     "./llm": "./src/llm/index.ts",
     "./retrieval": "./src/retrieval/index.ts",
-    "./agent": "./src/agent/index.ts",
-    "./enrichment": "./src/enrichment/index.ts"
+    "./agent": "./src/agent/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
