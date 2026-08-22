@@ -63,6 +63,7 @@ export async function upsertTranslation(
       chapterName: hadith.chapterName ?? null,
       text: event.text,
       isnadText: event.isnadText ?? null,
+      signedOffBy: event.provenance.signedOffBy,
       version,
       // Per-language property keys. Flat properties rather than a separate
       // Translation node: a hadith has at most three, they are always read

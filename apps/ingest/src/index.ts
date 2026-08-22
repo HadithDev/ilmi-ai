@@ -8,7 +8,7 @@
 
 import { Worker } from "bullmq";
 import { applySchema, createGraphClient } from "@ilmi/core";
-import { INGEST_QUEUE, loadEnv } from "./config.ts";
+import { INGEST_QUEUE, QUEUE_PREFIX, loadEnv } from "./config.ts";
 import { handleEvent } from "./handlers.ts";
 
 const env = loadEnv();
@@ -39,6 +39,7 @@ const worker = new Worker(
   },
   {
     connection: { host: env.REDIS_HOST, port: env.REDIS_PORT },
+    prefix: QUEUE_PREFIX,
     concurrency: env.INGEST_CONCURRENCY,
     // Failures are retried with backoff. Most are transient — the graph
     // restarting, the model provider rate-limiting — and a malformed event
@@ -62,7 +63,7 @@ worker.on("error", (error) => {
 });
 
 log("info", "ingest worker started", {
-  queue: INGEST_QUEUE,
+  queue: `${QUEUE_PREFIX}:${INGEST_QUEUE}`,
   concurrency: env.INGEST_CONCURRENCY,
 });
 

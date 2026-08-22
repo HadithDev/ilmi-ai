@@ -55,7 +55,11 @@ export function createGraphClient(config: GraphConfig): GraphClient {
       const result: QueryResult<T> = await session.run<T>(cypher, params);
       return result.records.map((record) => record.toObject());
     } catch (cause) {
-      throw new UpstreamError(`Graph ${mode.toLowerCase()} failed`, "neo4j", { cause });
+      // Include the driver's own message. A bare "Graph write failed" hides
+      // exactly the detail needed — a missing parameter, a constraint
+      // violation — and turns a one-line fix into a hunt.
+      const detail = cause instanceof Error ? `: ${cause.message}` : "";
+      throw new UpstreamError(`Graph ${mode.toLowerCase()} failed${detail}`, "neo4j", { cause });
     } finally {
       // Always close. A leaked session holds a pooled connection until the
       // acquisition timeout starts rejecting every other query.

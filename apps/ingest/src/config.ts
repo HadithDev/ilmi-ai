@@ -53,4 +53,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
  * Without the prefix the two applications' key spaces overlap, and the first
  * symptom is one system's workers silently consuming the other's jobs.
  */
-export const INGEST_QUEUE = "ilmi:ingest";
+export const INGEST_QUEUE = "ingest";
+
+/**
+ * Key namespace.
+ *
+ * Redis may be shared with the upstream system's BullMQ queues, so this
+ * application namespaces its keys. The namespace belongs here rather than in
+ * the queue name — BullMQ builds keys as `{prefix}:{name}:...` and rejects a
+ * name containing a colon outright.
+ */
+export const QUEUE_PREFIX = "ilmi";
