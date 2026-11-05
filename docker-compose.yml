@@ -66,6 +66,24 @@ services:
       timeout: 3s
       retries: 20
 
+  localstack:
+    # SQS only. Production reads a real queue; this exists so the SQS consumer
+    # path is exercised locally rather than only in a deployed environment —
+    # a transport that is never run until production is a transport nobody
+    # has tested.
+    image: localstack/localstack:3
+    container_name: ilmi-localstack
+    environment:
+      SERVICES: sqs
+      DEBUG: "0"
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_localstack/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
 volumes:
   ilmi-pgdata:
   ilmi-neo4jdata:

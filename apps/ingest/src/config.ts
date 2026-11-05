@@ -19,7 +19,25 @@ const EnvSchema = z.object({
 
   ANTHROPIC_API_KEY: z.string().min(1),
 
-  REDIS_HOST: z.string().min(1),
+  /**
+   * Which broker to read from.
+   *
+   * SQS in every deployed environment; BullMQ exists so a synthetic event can
+   * be pushed through the worker locally without credentials or an emulator.
+   */
+  QUEUE_DRIVER: z.enum(["sqs", "bullmq"]).default("sqs"),
+
+  // ── SQS ──────────────────────────────────────────────────────────────────
+  // The producer writes one queue per destination; this is Ilmi's. It is
+  // published by the upstream system as PUBLICATION_ILMI_QUEUE_URL — the same
+  // URL, named from the other side of the boundary.
+  SQS_QUEUE_URL: z.string().url().optional(),
+  AWS_REGION: z.string().min(1).default("us-east-2"),
+  /** Overridden only to point at LocalStack. */
+  SQS_ENDPOINT: z.string().url().optional(),
+
+  // ── Redis (BullMQ, local only) ───────────────────────────────────────────
+  REDIS_HOST: z.string().min(1).default("localhost"),
   REDIS_PORT: z.coerce.number().int().positive().default(6379),
 
   /**
@@ -43,7 +61,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       .join("\n");
     throw new ConfigError(`Invalid environment configuration:\n${problems}`);
   }
-  return parsed.data;
+  const env = parsed.data;
+
+  // Checked at boot rather than at first poll. A worker that starts happily
+  // and then silently consumes nothing is far harder to diagnose than one
+  // that refuses to start.
+  if (env.QUEUE_DRIVER === "sqs" && !env.SQS_QUEUE_URL) {
+    throw new ConfigError("QUEUE_DRIVER=sqs requires SQS_QUEUE_URL to be set");
+  }
+
+  return env;
 }
 
 /**

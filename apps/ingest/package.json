@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-sqs": "^3.1162.0",
     "@ilmi/contracts": "workspace:*",
     "@ilmi/core": "workspace:*",
     "bullmq": "^6.2.0",

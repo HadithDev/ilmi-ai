@@ -64,6 +64,25 @@ export type Narrator = z.infer<typeof Narrator>;
 export const HadithFacts = z.object({
   hadithId: HadithId,
   grade: Grade,
+  /**
+   * Whether `grade` is a judgement or just an unset default.
+   *
+   * Upstream's grade column is a two-value enum that DEFAULTS to `sahih`, and
+   * its importer sets it as a pure else-branch — anything not matching
+   * /zaeef|da'if|weak/ becomes `sahih`, including an absent field. Nothing
+   * writes it after import. Audited on 2026-10-03: 98.47% of the corpus reads
+   * `sahih`, `zaeef` exists in only 6 of 40+ books, and Sunan Nasai — the only
+   * book with any human sign-off, i.e. the only publishable one — has no
+   * grading field at all in its source. So 100% of what currently arrives is
+   * `sahih` by default, never by assessment.
+   *
+   * `false` therefore means "nobody graded this": do NOT treat it as an
+   * authenticity guarantee. `ANSWERABLE_GRADES` remains the gate, but this flag
+   * is what tells you whether that gate is resting on anything. Optional with a
+   * conservative default so an older producer that cannot send it is assumed
+   * unassessed rather than assumed verified.
+   */
+  gradeAssessed: z.boolean().default(false),
   reference: Reference,
   /** Collection name, e.g. "Sahih Bukhari". Resolved by name: upstream book
    *  ids differ per deployment and must never be hard-coded. */
