@@ -77,15 +77,24 @@ function parseArgs(argv: string[]): Options {
   };
 }
 
-/** Per-stage tally. Rejections are counted by reason, not just totalled. */
+/**
+ * Per-stage tally. Rejections are counted by reason, not just totalled.
+ *
+ * `dispatched` deliberately is NOT called "applied". It counts events handed to
+ * the handler, and the handler may legitimately decline one — a stale version,
+ * or a dependency not yet present. On a replay every event is dispatched and
+ * none is written, so a column labelled "applied" would report 6,236 writes
+ * where the graph performed zero. Whether a write happened is the handler's
+ * business and it logs it; this tally must not claim to know.
+ */
 interface Tally {
   read: number;
   built: number;
-  applied: number;
+  dispatched: number;
   rejected: Map<string, number>;
 }
 
-const newTally = (): Tally => ({ read: 0, built: 0, applied: 0, rejected: new Map() });
+const newTally = (): Tally => ({ read: 0, built: 0, dispatched: 0, rejected: new Map() });
 
 function reject(tally: Tally, reason: string): void {
   // Reasons are bucketed by their first clause so that 284 variations of
@@ -96,7 +105,7 @@ function reject(tally: Tally, reason: string): void {
 
 function report(stage: string, tally: Tally): void {
   const parts = [`read ${tally.read}`, `built ${tally.built}`];
-  if (!Number.isNaN(tally.applied)) parts.push(`applied ${tally.applied}`);
+  if (tally.dispatched > 0) parts.push(`dispatched ${tally.dispatched}`);
   console.log(`\n${stage}: ${parts.join(" · ")}`);
   if (tally.rejected.size > 0) {
     for (const [reason, n] of [...tally.rejected].sort((a, b) => b[1] - a[1])) {
@@ -147,7 +156,7 @@ async function main(): Promise<void> {
   const apply = async (event: unknown, tally: Tally): Promise<void> => {
     if (!graph) return;
     await handleEvent({ graph, log }, event);
-    tally.applied += 1;
+    tally.dispatched += 1;
   };
 
   for (const stage of options.stages) {
