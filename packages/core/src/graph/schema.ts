@@ -40,6 +40,28 @@ const CONSTRAINTS = [
      FOR (s:Scenario) REQUIRE s.scenarioId IS UNIQUE`,
   `CREATE CONSTRAINT narrator_id IF NOT EXISTS
      FOR (n:Narrator) REQUIRE n.narratorId IS UNIQUE`,
+
+  // ── Scripture ──────────────────────────────────────────────────────────
+  // Verses are keyed by `verseKey` ("4:34") rather than by an upstream row id:
+  // the key is the same in every edition and every citation a reader has seen,
+  // so it is the one identifier that survives a change of source.
+  `CREATE CONSTRAINT verse_key IF NOT EXISTS
+     FOR (v:Verse) REQUIRE v.verseKey IS UNIQUE`,
+  `CREATE CONSTRAINT surah_number IF NOT EXISTS
+     FOR (s:Surah) REQUIRE s.number IS UNIQUE`,
+  `CREATE CONSTRAINT tafsir_section_id IF NOT EXISTS
+     FOR (t:TafsirSection) REQUIRE t.sectionId IS UNIQUE`,
+  `CREATE CONSTRAINT tafsir_edition_id IF NOT EXISTS
+     FOR (e:TafsirEdition) REQUIRE e.editionId IS UNIQUE`,
+
+  // ── Collection structure ───────────────────────────────────────────────
+  // The kitab a narration sits in is the strongest complete topical signal the
+  // corpus has (upstream's own topic tables hold 1 and 26 rows), so it gets
+  // first-class nodes rather than a string property.
+  `CREATE CONSTRAINT collection_name IF NOT EXISTS
+     FOR (c:Collection) REQUIRE c.name IS UNIQUE`,
+  `CREATE CONSTRAINT chapter_key IF NOT EXISTS
+     FOR (ch:Chapter) REQUIRE ch.chapterKey IS UNIQUE`,
 ];
 
 /**
@@ -55,6 +77,15 @@ const INDEXES = [
      FOR (h:Hadith) ON (h.collection)`,
   `CREATE INDEX hadith_reference IF NOT EXISTS
      FOR (h:Hadith) ON (h.reference)`,
+
+  // Every retrieval filters on both axes of the provenance model, so both are
+  // indexed on every citable label. `tier` keeps fed data out of evidence;
+  // `rung` keeps a commentator's opinion from being phrased as revelation.
+  `CREATE INDEX hadith_tier IF NOT EXISTS FOR (h:Hadith) ON (h.tier)`,
+  `CREATE INDEX verse_surah IF NOT EXISTS FOR (v:Verse) ON (v.surah)`,
+  `CREATE INDEX tafsir_tier IF NOT EXISTS FOR (t:TafsirSection) ON (t.tier)`,
+  `CREATE INDEX tafsir_language IF NOT EXISTS FOR (t:TafsirSection) ON (t.language)`,
+  `CREATE INDEX chapter_name IF NOT EXISTS FOR (ch:Chapter) ON (ch.name)`,
 ];
 
 /**
@@ -67,6 +98,21 @@ const INDEXES = [
 const FULLTEXT = [
   `CREATE FULLTEXT INDEX hadith_text IF NOT EXISTS
      FOR (h:Hadith) ON EACH [h.matnAr, h.matnUr, h.matnEn, h.reference]`,
+
+  // Verses get their own index because the literal lookup people actually
+  // perform here is a reference ("4:34", "Surah An-Nisa") or a remembered
+  // phrase — neither of which a vector search handles well.
+  `CREATE FULLTEXT INDEX verse_text IF NOT EXISTS
+     FOR (v:Verse) ON EACH [v.textUthmani, v.textSimple, v.translationEn, v.translationUr, v.verseKey]`,
+
+  // Tafsir is searched by phrase far more than hadith is: a researcher looking
+  // for a commentator's treatment of a term wants the term, not its neighbourhood.
+  `CREATE FULLTEXT INDEX tafsir_text IF NOT EXISTS
+     FOR (t:TafsirSection) ON EACH [t.content, t.sectionTitle]`,
+
+  // Kitab names are how a situational question finds its topic.
+  `CREATE FULLTEXT INDEX chapter_text IF NOT EXISTS
+     FOR (ch:Chapter) ON EACH [ch.name, ch.nameArabic]`,
 ];
 
 /**

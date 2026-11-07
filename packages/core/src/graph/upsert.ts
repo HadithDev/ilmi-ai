@@ -29,6 +29,7 @@ export async function upsertTranslation(
   event: TranslationSignedOff,
 ): Promise<boolean> {
   const { hadith, language, version } = event;
+  const chapter = hadith.chapter;
 
   // Version comparison happens inside the query rather than as a read-then-
   // write in application code: two workers processing redelivered events
@@ -44,23 +45,68 @@ export async function upsertTranslation(
     WHERE $version > appliedVersion
 
     SET h.grade         = $grade,
+        // Honest provenance for the grade. 'false' means nobody assessed it —
+        // which today is true of the entire publishable corpus, so an answer
+        // must not present 'sahih' as a finding. See the contract's comment.
+        h.gradeAssessed = $gradeAssessed,
         h.reference     = $reference,
         h.collection    = $collection,
         h.chapterName   = $chapterName,
+        // A hadith is a transmitted report, always. The ladder is written on
+        // the node so retrieval never has to infer it from the label.
+        h.rung          = 'transmitted',
+        h.tier          = 'sovereign',
         h.updatedAt     = datetime(),
         h[$matnKey]     = $text,
         h[$isnadKey]    = $isnadText,
         h[$versionKey]  = $version,
         h[$signedOffKey] = $signedOffBy
 
+    // The collection and its kitab as nodes rather than strings. This is what
+    // makes "is my fast still valid if…" reach *The Book of Fasting* by
+    // traversal instead of by hoping a vector search lands in the right
+    // neighbourhood — and it is the only topical structure the corpus has
+    // completely (upstream's own topic tables hold 1 and 26 rows).
+    MERGE (col:Collection { name: $collection })
+      SET col.rung = 'transmitted', col.tier = 'sovereign'
+    MERGE (h)-[:IN_COLLECTION]->(col)
+
+    FOREACH (_ IN CASE WHEN $chapterName IS NULL THEN [] ELSE [1] END |
+      MERGE (ch:Chapter { chapterKey: $chapterKey })
+        SET ch.name       = $chapterName,
+            ch.nameArabic = $chapterNameArabic,
+            ch.number     = $chapterNumber,
+            ch.source     = $chapterSource,
+            ch.collection = $collection,
+            ch.rung       = 'transmitted',
+            ch.tier       = 'sovereign'
+      MERGE (ch)-[:IN_COLLECTION]->(col)
+      MERGE (h)-[:IN_CHAPTER]->(ch)
+    )
+
     RETURN true AS applied
     `,
     {
       hadithId: hadith.hadithId,
       grade: hadith.grade,
+      gradeAssessed: hadith.gradeAssessed,
       reference: hadith.reference,
       collection: hadith.collection,
-      chapterName: hadith.chapterName ?? null,
+      // Prefer the structured 'chapter'; fall back to the legacy string so a
+      // producer that has not been updated still yields a Chapter node.
+      chapterName: chapter?.name ?? hadith.chapterName ?? null,
+      chapterNameArabic: chapter?.nameArabic ?? null,
+      chapterNumber: chapter?.number ?? null,
+      chapterSource: chapter?.source ?? (hadith.chapterName ? "chapterName" : null),
+      // Scoped by collection: "The Book Of Fasting" exists in Bukhari and in
+      // Nasai and they are different kitabs with different contents. A global
+      // key would silently merge them and make every traversal through a
+      // chapter cross collections.
+      chapterKey: chapter?.name
+        ? `${hadith.collection}::${chapter.name}`
+        : hadith.chapterName
+          ? `${hadith.collection}::${hadith.chapterName}`
+          : null,
       text: event.text,
       isnadText: event.isnadText ?? null,
       signedOffBy: event.provenance.signedOffBy,
@@ -161,7 +207,7 @@ export async function upsertRelation(
 ): Promise<void> {
   // The relationship type cannot be parameterised in Cypher, so it is
   // interpolated — and therefore must come from the contract's closed enum,
-  // never from free text. `RelationSignedOff` validates it before we get here.
+  // never from free text. 'RelationSignedOff' validates it before we get here.
   const type = event.type;
 
   await graph.write(
