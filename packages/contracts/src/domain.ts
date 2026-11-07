@@ -32,10 +32,13 @@ export const isRTL = (lang: Language): boolean => RTL_LANGUAGES.has(lang);
 /**
  * Map an upstream language value onto our closed set.
  *
- * Live upstream data contains at least `ar`/`ur`/`en` and `urdu`/`english`,
- * because different importers used different conventions. We accept the known
- * spellings and return `null` for everything else so the caller can reject the
- * record loudly instead of filing it under the wrong language.
+ * Measured against production on 2026-11-08: live values are `ur` / `en` / `ar`
+ * plus 263 rows of `es/it/pt/nl/ko/de` and 21 NULLs. The longer spellings below
+ * are accepted defensively, not because they occur — an earlier version of this
+ * comment claimed they did, and they do not.
+ *
+ * Everything unrecognised returns `null` so the caller can reject the record
+ * loudly instead of filing Korean text under Arabic in a religious corpus.
  */
 export function normaliseLanguage(raw: string): Language | null {
   const value = raw.trim().toLowerCase();
@@ -132,4 +135,120 @@ export function availableLanguages(text: LocalisedText): Language[] {
     const value = text[lang];
     return typeof value === "string" && value.trim().length > 0;
   });
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Epistemic typing
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * What *kind* of claim a piece of knowledge is.
+ *
+ * This is the axis that provenance alone cannot express. A verified hadith and
+ * a verified passage of Ibn Kathir are both sovereign, human-sourced and
+ * citable — and they are not the same kind of statement. One is a transmitted
+ * report about what the Prophet ﷺ said; the other is one named scholar's
+ * reading of a verse.
+ *
+ * Presenting them identically is a category error with religious consequences:
+ * "Islam says X" when X is a commentator's opinion misattributes a human
+ * judgment to revelation. So the rung travels with every node and every edge,
+ * and the answer layer is forbidden from phrasing a lower rung in a higher
+ * rung's language.
+ *
+ * Ordered from least to most contestable. `rungRank` depends on this order.
+ */
+export const EpistemicRung = z.enum([
+  /** The Qur'anic text itself. Not in dispute, quotable verbatim. */
+  "revelation",
+  /** A hadith — a transmitted report, carrying a chain and a grading. */
+  "transmitted",
+  /** Tafsir, fiqh, a madhhab position. Always attributed to a named scholar. */
+  "interpretation",
+  /** Falsafa, kalam. Contested by nature; stated with its counter-positions. */
+  "reasoned",
+  /** Machine-derived or web-sourced. Never a citation; may only point at the above. */
+  "derived",
+]);
+export type EpistemicRung = z.infer<typeof EpistemicRung>;
+
+/** Position in the ladder, 0 = revelation. Lower is less contestable. */
+export const rungRank = (rung: EpistemicRung): number => EpistemicRung.options.indexOf(rung);
+
+/**
+ * Rungs that may be quoted as evidence for a religious claim.
+ *
+ * `interpretation` is present but carries an obligation rather than a licence:
+ * it may be cited only *with* its attribution. `reasoned` and `derived` may
+ * inform a direction of enquiry and never support a conclusion.
+ */
+export const CITABLE_RUNGS: ReadonlySet<EpistemicRung> = new Set<EpistemicRung>([
+  "revelation",
+  "transmitted",
+  "interpretation",
+]);
+
+export const isCitableRung = (rung: EpistemicRung): boolean => CITABLE_RUNGS.has(rung);
+
+/** Rungs that must never appear without a named human attached to the claim. */
+export const REQUIRES_ATTRIBUTION: ReadonlySet<EpistemicRung> = new Set<EpistemicRung>([
+  "interpretation",
+  "reasoned",
+]);
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Provenance tier
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Where a piece of knowledge came from, and therefore whether we vouch for it.
+ *
+ * Orthogonal to `EpistemicRung`: a tafsir passage can be sovereign (a sourced
+ * edition we hold) or fed (a summary found on a website). Both are
+ * `interpretation`; only one may be cited.
+ */
+export const ProvenanceTier = z.enum([
+  /** From the Hadith Translation system or a sourced edition we hold. Citable. */
+  "sovereign",
+  /** Web research or model inference. A lead, never evidence. */
+  "fed",
+]);
+export type ProvenanceTier = z.infer<typeof ProvenanceTier>;
+
+/**
+ * The tier of a traversal path.
+ *
+ * **The single most important rule in the system.** Fed data is more dangerous
+ * as a *connector* than as a source: if a model-derived edge joins two
+ * genuinely sovereign narrations, both endpoints check out, the citations look
+ * impeccable, and the reasoning that joined them was invention. Checking the
+ * endpoints catches nothing.
+ *
+ * So a path carries the lowest tier of anything along it — nodes *and* edges.
+ * One fed hop makes the whole chain fed.
+ */
+export function pathTier(tiers: readonly ProvenanceTier[]): ProvenanceTier {
+  return tiers.includes("fed") ? "fed" : "sovereign";
+}
+
+/** The weakest (highest-numbered) rung along a path. */
+export function pathRung(rungs: readonly EpistemicRung[]): EpistemicRung {
+  return rungs.reduce<EpistemicRung>(
+    (weakest, rung) => (rungRank(rung) > rungRank(weakest) ? rung : weakest),
+    "revelation",
+  );
+}
+
+/**
+ * May a path support a citation?
+ *
+ * Both conditions, because they fail independently: a sovereign path through
+ * `reasoned` nodes is well-sourced philosophy, not evidence; a fed path through
+ * `transmitted` nodes is an unverified claim about a hadith.
+ */
+export function isCitablePath(
+  tiers: readonly ProvenanceTier[],
+  rungs: readonly EpistemicRung[],
+): boolean {
+  return pathTier(tiers) === "sovereign" && isCitableRung(pathRung(rungs));
 }
