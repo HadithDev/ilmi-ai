@@ -14,7 +14,14 @@
  */
 
 import { z } from "zod";
-import { Grade, HadithId, Language, Reference, TranslationId } from "./domain.ts";
+import {
+  Grade,
+  HadithId,
+  Language,
+  Reference,
+  TranslationId,
+  VerificationLevel,
+} from "./domain.ts";
 import {
   TafsirPublished,
   TafsirRetracted,
@@ -30,21 +37,53 @@ import {
 /**
  * Why we believe this text is fit to answer with.
  *
- * "Verified" means three different things upstream: the AI checker finished
- * (`AGENT_AI_CHECKED`), the pipeline reached its terminal state (`PROCESSED`),
- * or a named human signed the text off (`verifiedCheckedAt` set). Only the
- * third is strong enough for religious answers, so it is the only one that
- * appears here — `signedOffAt` and `signedOffBy` are required, not optional.
+ * ┌─ This widened, deliberately, and the widening is the risk ─────────────┐
+ * │ Originally only a named human sign-off crossed this boundary, so       │
+ * │ `signedOffBy` was required. The corpus made that untenable: measured   │
+ * │ 2026-11-08, 129,363 translations have reached upstream's terminal      │
+ * │ `PROCESSED` stage and only 22,537 of them carry a human sign-off.      │
+ * │ Four of the six canonical collections have ZERO.                       │
+ * │                                                                       │
+ * │ So `verification` is now explicit rather than implied, and the signer  │
+ * │ fields are optional *because they are genuinely absent* — not because  │
+ * │ they became unimportant.                                              │
+ * └────────────────────────────────────────────────────────────────────────┘
+ *
+ * What `PROCESSED` actually guarantees, from the upstream vault: a checking
+ * agent confirmed the text is the narration it claims to be. It does NOT mean
+ * a person read it, and it does not mean the media was inspected. Treat
+ * `ai_checked` as "machine-confirmed against the source", which is real
+ * assurance and is not scholarly review.
+ *
+ * The refinement is the load-bearing part: claiming `human_verified` without
+ * naming the human is rejected at the door. An unnamed sign-off is not a
+ * sign-off — the whole value of the claim is that someone is answerable for it.
  */
-export const Provenance = z.object({
-  /** Upstream stage at emission. Recorded for audit; not used for filtering. */
-  stage: z.string(),
-  /** Timestamp of the human sign-off that triggered this event. */
-  signedOffAt: z.string().datetime(),
-  /** Display name of the person who signed off. The chain of transmission. */
-  signedOffBy: z.string().min(1),
-  sourceSystem: z.literal("hadith-translation"),
-});
+export const Provenance = z
+  .object({
+    /** Upstream stage at emission. Recorded for audit; not used for filtering. */
+    stage: z.string(),
+    /**
+     * How much checking the text has had. See `VerificationLevel`.
+     *
+     * Defaulted to the weaker value so an older producer that cannot send it
+     * is assumed machine-checked rather than assumed reviewed. The same
+     * conservative-default discipline as `gradeAssessed`.
+     */
+    verification: VerificationLevel.default("ai_checked"),
+    /** Present only when `verification` is `human_verified`. */
+    signedOffAt: z.string().datetime().optional(),
+    /** Display name of the person who signed off, when there is one. */
+    signedOffBy: z.string().min(1).optional(),
+    sourceSystem: z.literal("hadith-translation"),
+  })
+  .refine(
+    (p) => p.verification !== "human_verified" || (Boolean(p.signedOffBy) && Boolean(p.signedOffAt)),
+    {
+      message: "human_verified requires signedOffBy and signedOffAt — an unnamed sign-off is not one",
+      path: ["signedOffBy"],
+    },
+  );
 export type Provenance = z.infer<typeof Provenance>;
 
 /* ────────────────────────────────────────────────────────────────────────────

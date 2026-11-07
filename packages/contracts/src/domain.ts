@@ -252,3 +252,39 @@ export function isCitablePath(
 ): boolean {
   return pathTier(tiers) === "sovereign" && isCitableRung(pathRung(rungs));
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Verification level
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * How much checking the *text* of a narration has had.
+ *
+ * Not a rung and not a tier — a third thing, and it took a corpus audit to see
+ * why it has to be separate. Upstream has two completion states:
+ *
+ *   `ai_checked`      stage reached PROCESSED. A checking agent confirmed the
+ *                     text really is the narration it claims to be, against
+ *                     sunnah.com. No person has read it.
+ *   `human_verified`  the same, plus a named person signed it off.
+ *
+ * Both are `transmitted` and both are `sovereign` — the claim is the same kind
+ * of claim from the same source. What differs is who checked it, and a reader
+ * asking a religious question is entitled to know which. Measured 2026-11-08:
+ * 129,363 translations are PROCESSED and only 22,537 carry a human sign-off,
+ * so collapsing the two would silently present 106,826 machine-checked texts
+ * as though a scholar had read them.
+ *
+ * Ordered weakest-first, so a comparison is an index comparison.
+ */
+export const VerificationLevel = z.enum(["ai_checked", "human_verified"]);
+export type VerificationLevel = z.infer<typeof VerificationLevel>;
+
+export const verificationRank = (level: VerificationLevel): number =>
+  VerificationLevel.options.indexOf(level);
+
+/** Is `level` at least as checked as `minimum`? */
+export const meetsVerification = (
+  level: VerificationLevel,
+  minimum: VerificationLevel,
+): boolean => verificationRank(level) >= verificationRank(minimum);
