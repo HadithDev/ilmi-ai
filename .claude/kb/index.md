@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-08-22
+updated: 2026-11-08
 ---
 
 # Ilmi AI — knowledge base
@@ -20,6 +20,7 @@ need, follow links outward, don't load the whole vault.
 
 ## Domain
 - [[knowledge-graph]] — nodes, edges, trust tiers, provenance *(to write)*
+- [[ingestion]] — the four corpora, the publishable predicate, what is outstanding
 - [[ingestion-contract]] — what crosses the boundary, and when *(to write)*
 - [[enrichment]] — extraction and linking stages *(to write)*
 - [[retrieval]] — hybrid search, traversal, the agent loop *(to write)*
@@ -52,6 +53,7 @@ and the reasoning — including what was given up — should be written down bef
 - [[adr-002-neo4j-over-relational-graph]] — gave up reusing the existing Postgres *(to write)*
 - [[adr-003-bun-and-hono]] — gave up team familiarity with Express/Node *(to write)*
 - [[adr-004-spa-over-ssr]] — gave up organic search on the chat app *(to write)*
+- [[adr-005-epistemic-typing]] — gave up a single trust axis, and in-place promotion of fed data
 
 ## Related
 The upstream system has its own vault covering the corpus, the verification pipeline and the shared
