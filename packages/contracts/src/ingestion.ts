@@ -15,6 +15,13 @@
 
 import { z } from "zod";
 import { Grade, HadithId, Language, Reference, TranslationId } from "./domain.ts";
+import {
+  TafsirPublished,
+  TafsirRetracted,
+  VerseHadithLinked,
+  VerseHadithUnlinked,
+  VersePublished,
+} from "./scripture.ts";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Provenance
@@ -89,8 +96,46 @@ export const HadithFacts = z.object({
   collection: z.string().min(1),
   /** Upstream `conventionalId` — sunnah.com's English-translation number. */
   conventionalId: z.string().optional(),
-  /** Free text. Upstream has no hadith-chapter entity, only this string. */
+  /**
+   * Free text. Legacy — prefer `chapter`.
+   *
+   * Retained because the producer currently sends only this, and dropping it
+   * would break a deployed codebase. New consumers should read `chapter` and
+   * fall back to this.
+   */
   chapterName: z.string().optional(),
+  /**
+   * Which kitab of the collection this narration sits in.
+   *
+   * ┌─ Why this exists ──────────────────────────────────────────────────────┐
+   * │ The two publishable books store this in DIFFERENT upstream columns,    │
+   * │ and the producer reads only one of them. Measured 2026-11-08:          │
+   * │                                                                       │
+   * │   Sunan Nasai    chapterName 5,181/5,181   bookVolumeId     0         │
+   * │   Sahih Bukhari  chapterName     0/2,526   bookVolumeId 2,526/2,526   │
+   * │                                                                       │
+   * │ So every publishable Bukhari event ships with no topical structure at  │
+   * │ all, silently — the field is optional, so nothing complains.           │
+   * └────────────────────────────────────────────────────────────────────────┘
+   *
+   * This is not a cosmetic gap. "Is my fast still valid if I did X" is
+   * answered out of *The Book of Fasting*; "what should I be doing as a
+   * qawwam" out of *The Book of Wedlock*. The kitab is the strongest topical
+   * signal the corpus has, and the only one that is complete — upstream's own
+   * `Hadithtopics` table holds 1 row and `Hadithkeywords` 26, corpus-wide.
+   *
+   * `source` records which column it came from, so a consumer can tell a real
+   * kitab from a volume label without re-deriving the mapping.
+   */
+  chapter: z
+    .object({
+      name: z.string().min(1),
+      nameArabic: z.string().min(1).optional(),
+      /** Kitab number within the collection, where upstream has one. */
+      number: z.number().int().positive().optional(),
+      source: z.enum(["chapterName", "bookVolume"]),
+    })
+    .optional(),
   narrators: z.array(Narrator).default([]),
   /** Flat topic labels from upstream. Not a hierarchy — the curated fiqh
    *  ontology is a separate, richer structure. */
@@ -184,6 +229,30 @@ export const IngestionEvent = z.discriminatedUnion("event", [
   RelationRetracted,
 ]);
 export type IngestionEvent = z.infer<typeof IngestionEvent>;
+
+/**
+ * Every message the worker may receive, hadith feed and scripture feed alike.
+ *
+ * One union rather than two queues because the two feeds are not independent:
+ * a `verse_hadith.linked` edge needs both a Verse and a Hadith to exist, and
+ * ordering across two queues cannot be reasoned about. One stream, one
+ * staleness rule, one dead-letter path.
+ *
+ * `IngestionEvent` stays exported unchanged — the upstream producer validates
+ * hadith payloads against it and must not be forced to know about scripture.
+ */
+export const InboundEvent = z.discriminatedUnion("event", [
+  TranslationSignedOff,
+  TranslationRetracted,
+  RelationSignedOff,
+  RelationRetracted,
+  VersePublished,
+  TafsirPublished,
+  TafsirRetracted,
+  VerseHadithLinked,
+  VerseHadithUnlinked,
+]);
+export type InboundEvent = z.infer<typeof InboundEvent>;
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Ordering
