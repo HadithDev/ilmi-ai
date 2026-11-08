@@ -1,6 +1,8 @@
 {
   "family": "ilmi-ingest",
-  "requiresCompatibilities": ["EC2"],
+  "requiresCompatibilities": [
+    "EC2"
+  ],
   "networkMode": "bridge",
   "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
   "taskRoleArn": "arn:aws:iam::307299358414:role/ilmiTaskRole",
@@ -12,15 +14,52 @@
       "cpu": 256,
       "memoryReservation": 512,
       "memory": 1536,
-      "command": ["bun", "run", "dist/ingest.js"],
+      "command": [
+        "bun",
+        "run",
+        "dist/ingest.js"
+      ],
       "environment": [
-        { "name": "NODE_ENV", "value": "production" },
-        { "name": "LOG_LEVEL", "value": "info" },
-        { "name": "NEO4J_URI", "value": "bolt://neo4j.ilmi.internal:7687" },
-        { "name": "NEO4J_USER", "value": "neo4j" },
-        { "name": "REDIS_HOST", "value": "redis.ilmi.internal" },
-        { "name": "REDIS_PORT", "value": "6379" },
-        { "name": "INGEST_CONCURRENCY", "value": "4" }
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "value": "info"
+        },
+        {
+          "name": "QUEUE_DRIVER",
+          "value": "sqs"
+        },
+        {
+          "name": "SQS_QUEUE_URL",
+          "value": "https://sqs.us-east-2.amazonaws.com/307299358414/hadith-publication-ilmi"
+        },
+        {
+          "name": "AWS_REGION",
+          "value": "us-east-2"
+        },
+        {
+          "name": "NEO4J_URI",
+          "value": "bolt://neo4j.ilmi.internal:7687"
+        },
+        {
+          "name": "NEO4J_USER",
+          "value": "neo4j"
+        },
+        {
+          "name": "REDIS_HOST",
+          "value": "redis.ilmi.internal"
+        },
+        {
+          "name": "REDIS_PORT",
+          "value": "6379"
+        },
+        {
+          "name": "INGEST_CONCURRENCY",
+          "value": "4"
+        }
       ],
       "secrets": [
         {
