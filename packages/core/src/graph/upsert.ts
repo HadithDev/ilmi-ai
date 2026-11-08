@@ -109,7 +109,20 @@ export async function upsertTranslation(
           : null,
       text: event.text,
       isnadText: event.isnadText ?? null,
-      signedOffBy: event.provenance.signedOffBy,
+      // `?? null` is load-bearing, not defensive noise.
+      //
+      // `signedOffBy` is absent on an `ai_checked` event — most of the corpus,
+      // since 106,826 of 129,363 PROCESSED translations have no human signer.
+      // The bolt packer DROPS undefined map entries rather than sending null,
+      // so the parameter never reaches the server and Neo4j rejects the whole
+      // statement with "Expected parameter(s): signedOffBy". Every message
+      // without a signer would have failed, retried five times and
+      // dead-lettered.
+      //
+      // The batched path had the coalesce and this one did not, which is
+      // exactly why bulk loads looked healthy: the defect lived only on the
+      // path the live queue uses.
+      signedOffBy: event.provenance.signedOffBy ?? null,
       version,
       // Per-language property keys. Flat properties rather than a separate
       // Translation node: a hadith has at most three, they are always read

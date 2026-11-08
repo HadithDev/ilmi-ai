@@ -95,9 +95,21 @@ const INDEXES = [
  * this is good at: a literal reference like "Sahih Bukhari 6708", a narrator's
  * name, a rare term. Both halves are needed; neither is sufficient.
  */
-const FULLTEXT = [
+export const FULLTEXT_INDEXES = [
+  // ⚠️ These property names MUST match what `upsert.ts` actually writes.
+  //
+  // They did not. This index was declared over `matnAr`/`matnUr`/`matnEn`
+  // while ingestion writes `matn_ar`/`matn_ur`/`matn_en`, so it indexed only
+  // `reference` — and a full-text index over absent properties does not error,
+  // it returns nothing. Searching "prayer" gave 0 hits against 1,786
+  // narrations that contain the word. Combined with there being no Embedding
+  // nodes yet, hadith were unreachable by BOTH halves of hybrid search while
+  // every index reported ONLINE and healthy.
+  //
+  // The per-language property keys are built by `matnKey()` in upsert.ts.
+  // If you change one, change the other in the same commit.
   `CREATE FULLTEXT INDEX hadith_text IF NOT EXISTS
-     FOR (h:Hadith) ON EACH [h.matnAr, h.matnUr, h.matnEn, h.reference]`,
+     FOR (h:Hadith) ON EACH [h.matn_ar, h.matn_ur, h.matn_en, h.reference]`,
 
   // Verses get their own index because the literal lookup people actually
   // perform here is a reference ("4:34", "Surah An-Nisa") or a remembered
@@ -145,8 +157,61 @@ function vectorIndexStatements(): string[] {
  * rather than useful speed.
  */
 export async function applySchema(graph: GraphClient): Promise<void> {
-  const statements = [...CONSTRAINTS, ...INDEXES, ...FULLTEXT, ...vectorIndexStatements()];
+  await repairDriftedFullText(graph);
+
+  const statements = [...CONSTRAINTS, ...INDEXES, ...FULLTEXT_INDEXES, ...vectorIndexStatements()];
   for (const statement of statements) {
     await graph.write(statement);
+  }
+}
+
+/**
+ * Drop any full-text index whose indexed properties no longer match the
+ * declaration above, so the next CREATE rebuilds it correctly.
+ *
+ * `IF NOT EXISTS` makes a statement idempotent, which is what you want for a
+ * schema applied on every boot — and it also means such a statement can never
+ * *correct* an index that already exists with the wrong definition. That is
+ * how `hadith_text` stayed indexed over property names nothing writes:
+ * applySchema ran cleanly on every boot and skipped it every time, because an
+ * index by that name existed.
+ *
+ * Silent is the problem. A full-text index over absent properties reports
+ * ONLINE at 100% and simply returns no rows, so the failure looks like a
+ * corpus with nothing in it rather than like a broken index.
+ *
+ * Only full-text indexes are repaired here. Dropping and rebuilding one is
+ * cheap and the graph is derived anyway; constraints and vector indexes are
+ * left alone because rebuilding a vector index means re-embedding, which is a
+ * deliberate operation and not something a boot should decide to do.
+ */
+async function repairDriftedFullText(graph: GraphClient): Promise<void> {
+  const declared = new Map<string, Set<string>>();
+  for (const statement of FULLTEXT_INDEXES) {
+    const name = /FULLTEXT INDEX (\w+)/.exec(statement)?.[1];
+    const body = /ON EACH \[([^\]]+)\]/.exec(statement)?.[1];
+    if (!name || !body) continue;
+    declared.set(
+      name,
+      new Set(body.split(",").map((part) => part.trim().split(".").slice(1).join("."))),
+    );
+  }
+
+  const existing = await graph.read<{ name: string; properties: string[] }>(
+    `SHOW INDEXES YIELD name, type, properties
+       WHERE type = 'FULLTEXT'
+       RETURN name, properties`,
+  );
+
+  for (const index of existing) {
+    const want = declared.get(index.name);
+    if (!want) continue;
+    const have = new Set(index.properties ?? []);
+    const matches = have.size === want.size && [...want].every((p) => have.has(p));
+    if (matches) continue;
+
+    // Index names come from FULLTEXT above, never from user input, so the
+    // interpolation is safe — and DROP INDEX cannot be parameterised.
+    await graph.write(`DROP INDEX ${index.name} IF EXISTS`);
   }
 }
