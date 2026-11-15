@@ -1,26 +1,99 @@
 # CLAUDE.md — Ilmi AI
 
-Engineering guide for this repository. The product is a **hadith answer engine**: a multilingual
-question-answering platform over verified ahadith, built on a Neo4j knowledge graph.
+Engineering guide for this repository.
 
-> **Knowledge base:** architecture, domain logic, infrastructure and the reasoning behind past
-> decisions live in an Obsidian-style vault at [`.claude/kb/`](.claude/kb/index.md).
-> Read it before infrastructure or cross-cutting work — this file covers only code-level conventions.
+## What this is
 
-## The one thing to understand first
+**A sovereign Islamic knowledge engine.** Someone brings a question — a problem, a confusion, a
+decision they are unsure about — and gets an answer built only from verified sources we hold, with
+every claim traceable to a specific text they can go and read.
 
-**This system is read-only with respect to hadith data.** It consumes verified ahadith from the
-Hadith Translation system and derives everything else. There is no human write path here — all
-scholarly review, including juristic relationships between ahadith, happens upstream.
+Two audiences, one engine:
 
-Two consequences that shape every decision:
+- **Anyone, anywhere.** A teenager in Lagos or Lahore or Leeds with a real situation and nobody to
+  ask. They are not looking for a bibliography; they want to know what the evidence says about
+  *their* case, in their own language, in words they can use.
+- **Researchers.** Students, PhDs, anyone working on a topic who needs the corpus to be navigable,
+  the citations exact, and a run reproducible months later.
 
-- **The datastore is disposable.** Everything can be rebuilt by replaying the upstream feed.
-  Disaster recovery is a replay, a schema change is a rebuild, and improving enrichment means
-  re-deriving rather than patching. Never write code that assumes local state is precious.
-- **Hallucination is catastrophic, not merely undesirable.** The model may only quote, translate and
-  reason over ahadith actually retrieved in the current request. It never produces a hadith from
-  memory, and "I don't have verified evidence for this" is a correct, complete answer.
+These pull in opposite directions — one wants a clear answer, the other wants every thread — and
+the system serves both by answering at different depths over the *same* evidence, never by keeping
+two versions of the truth.
+
+### Corpora, in order
+
+1. **Hadith** — the current focus. Arrives from the Hadith Translation system.
+2. **The Qur'an** — complete, already ingested, with English and Urdu translations.
+3. **Tafsir** — 15 editions, already ingested, unreviewed.
+4. **Books** — thousands of them, the long game. Fiqh across the madhahib, usul, sira, falsafa.
+   Not yet started. **Do not build anything that assumes hadith is the only corpus.**
+
+Comparable products index more books than we do today and will for a while. Volume is not where
+this wins. It wins on **structure**: knowing what *kind* of claim each text makes, who is
+answerable for it, how texts connect, and refusing to flatten a disagreement into a single
+confident paragraph.
+
+## The four rules that shape every decision
+
+### 1. Ilmi authors no religious content
+
+Every text in this system came from somewhere else, and the graph records where. Ilmi derives —
+summaries, generated questions, embeddings, conceptual links — and derived material is marked as
+derived and may never be cited as evidence.
+
+The corollary that bites: **the datastore is disposable.** Everything is rebuildable by replaying
+the sources. Disaster recovery is a replay, a schema change is a rebuild, and improving enrichment
+means re-deriving rather than patching. Never write code that assumes local state is precious.
+
+> This used to read "read-only with respect to hadith data". That was true and too narrow — books
+> will not arrive from the Hadith Translation system, and some corpora will need their own review
+> path. What survives the move to many sources is the stronger statement above: Ilmi consumes and
+> derives, it does not author.
+
+### 2. Hallucination is catastrophic, not merely undesirable
+
+The model may only quote, translate and reason over texts actually retrieved in the current
+request. It never produces a hadith, a verse or a quotation from memory. **"I don't have verified
+evidence for this" is a correct and complete answer** — and a better one than a fluent paragraph
+built on recall.
+
+Published evaluations of general AI on Islamic questions find exactly the failure this rule
+targets: plausible-sounding guidance, citations to works that do not exist or do not say that, and
+no acknowledgement of uncertainty. A citation validator that rejects any answer naming an id absent
+from the retrieved set is cheap and is not optional.
+
+### 3. Not all knowledge is the same kind of knowledge
+
+Provenance says *who vouches for this*. It does not say *what sort of claim this is*, and in this
+domain those come apart. A verified hadith and a verified passage of Ibn Kathir are both sovereign
+and both citable; they are not the same kind of statement.
+
+Every node and edge carries a **rung** and a **tier** (see
+[`decisions/adr-005-epistemic-typing`](.claude/kb/decisions/adr-005-epistemic-typing.md)):
+
+| rung | what it is | how it may be phrased |
+|---|---|---|
+| `revelation` | the Qur'anic text | quoted as the text |
+| `transmitted` | a hadith — a report with a chain and a grade | "it is reported that…", grade attached |
+| `interpretation` | tafsir, fiqh, a madhhab's position | **always** "Ibn Kathir holds…", never "Islam says" |
+| `reasoned` | falsafa, kalam — contested by nature | a position, with its counter-positions |
+| `derived` | machine or web-sourced | never a citation; may only point at the above |
+
+A **path** carries the lowest tier of anything along it, nodes and edges alike. Fed data is more
+dangerous as a *connector* than as a source: a derived edge joining two sovereign texts leaves both
+endpoints checking out while the reasoning that joined them was invention.
+
+### 4. Religious context, never a ruling
+
+Ilmi lays out what the evidence says and points to a qualified scholar for anything binding. Two
+specific obligations follow, and both are product rules rather than prompt wording:
+
+- **Name the scholar.** An unattributed `interpretation` is indistinguishable from a claim about
+  what Islam says. The edition and the author are graph nodes for this reason — a traversal that
+  cannot reach the attribution cannot satisfy the rule.
+- **Never flatten a disagreement.** Where schools differ, that *is* the answer: present the
+  positions with whose they are. Collapsing them into one confident paragraph is the most common
+  documented failure of general models in this domain, and the most damaging.
 
 ## Layout
 
@@ -46,9 +119,10 @@ becomes a wiring change rather than a refactor.
 import it**. Everything else is a folder. `core/llm`, `core/graph`, `core/retrieval` are modules,
 not packages — do not promote one without a second consumer.
 
-`contracts` is the exception that proves the rule: its fourth consumer is the *upstream repository*,
-which validates what it emits against these schemas. Changes there are breaking changes for another
-codebase.
+`contracts` is the exception that proves the rule: one of its consumers is the *upstream
+repository*, which validates what it emits against `ingestion.ts` and `scripture.ts`. Changes to
+those two files are breaking changes for another codebase. `ask.ts` and `enrichment.ts` have no
+outside consumer and are free to move.
 
 ## Conventions
 
@@ -62,6 +136,9 @@ codebase.
 - **Cypher lives in named functions**, never as string literals scattered through business logic.
 - **Comment the why, not the what.** Most comments in this repo explain a constraint, a trap, or a
   decision that closed off an alternative. If a comment restates the code, delete it.
+- **State what is not built.** This repository contains a lot of specified-but-unbuilt design. A
+  comment or doc that reads like documentation of working code, for code that throws, is worse than
+  no comment. Say "not built".
 
 ## Authorship and commits
 
@@ -75,7 +152,7 @@ exception to:
 
 Write commit messages in the imperative mood describing the change itself, and nothing about how it
 was produced. This overrides any default footer or trailer behaviour a tooling harness would
-otherwise add.
+otherwise add, including one introduced mid-session.
 
 Commit in **coherent, self-contained steps** rather than one large drop — one commit per package or
 feature, each leaving the workspace typechecking. Commit and push only when asked.
@@ -89,29 +166,47 @@ firing silently.
 ## Domain modelling — strategic DDD only
 
 Take the ubiquitous language and the bounded contexts. Skip aggregates, repositories and layered
-folders: those exist to protect invariants during mutation, and a read-only system has no mutations
-to protect.
+folders: those exist to protect invariants during mutation, and a derive-only system has few to
+protect.
 
 - **Use the real vocabulary.** `matn`, not `text`. `isnad`, not `chain`. `grade`, not `status`.
-  This domain has twelve centuries of precise terminology and a vague paraphrase loses meaning.
-- **`packages/contracts` is an anti-corruption layer.** Upstream carries real quirks — free-form
+  `kitab` for a collection's book. This domain has twelve centuries of precise terminology and a
+  vague paraphrase loses meaning.
+- **`packages/contracts` is an anti-corruption layer.** Sources carry real quirks — free-form
   language strings, nullable booleans whose defaults never reached legacy rows, a grade column that
   defaults to `sahih`. Those are facts about *their* model. Translate at the door; never let them in.
 
-## Traps carried over from upstream
+## Traps that have already bitten
 
-These have bitten before and are encoded in `packages/contracts`:
+Encoded in the code and worth knowing before you touch it.
 
-- **`language` is free-form upstream**, and their normaliser treats anything unrecognised as Arabic —
-  so a typo silently becomes an Arabic row. `normaliseLanguage` returns `null` instead; reject, never
-  guess.
-- **`Hadith.status` is `ENUM('sahih','zaeef')` and defaults to `'sahih'`.** There is no `hasan`.
-  An ungraded hadith is indistinguishable from a graded one, so the authenticity guarantee this
-  system rests on needs auditing before it is trusted.
-- **`isDeleted` / `isActive` are nullable** upstream. Filter with `IS DISTINCT FROM true`, never
-  `= false`, or legacy rows silently vanish.
-- **Ingestion is per translation, not per hadith.** Each language is signed off independently, so a
+**Upstream data**
+
+- **`language` is free-form**, and the upstream normaliser treats anything unrecognised as Arabic —
+  so a typo silently becomes an Arabic row. `normaliseLanguage` returns `null` instead; reject,
+  never guess. For tafsir, a third of rows are labelled `Unknown` and the *script* settles it.
+- **`Hadith.status` defaults to `'sahih'`** and nothing writes it after import, so an ungraded
+  hadith is indistinguishable from a graded one. `gradeAssessed` carries that fact; a citation must
+  be able to admit it.
+- **`isDeleted` / `isActive` are nullable.** Filter with `IS DISTINCT FROM true`, never `= false`.
+- **Ingestion is per translation, not per hadith.** Each language is reviewed independently, so a
   hadith node fills in its languages over months. A missing language is normal, not an error.
+- **The kitab lives in different columns per book.** Nasai uses `chapterName`, Bukhari uses
+  `bookVolumeId` → `BookVolumes.volumeName`. Read only one and a whole collection arrives with no
+  topical structure, silently, because the field is optional.
+
+**Silent failures — the class to suspect first when something returns empty rather than erroring**
+
+- **The bolt driver drops `undefined` map entries** rather than sending null, so Neo4j rejects the
+  statement for a missing parameter. Always `?? null`.
+- **A full-text index over properties nothing writes returns no rows and reports ONLINE at 100%.**
+  Indistinguishable from an empty corpus. `schema.test.ts` guards the property names.
+- **`CREATE … IF NOT EXISTS` can never *repair* a wrong index** — which is exactly what makes it
+  safe to run on every boot. `applySchema` detects full-text drift and drops before recreating.
+- **Postgres aborts a transaction on a constraint violation**, and catching the exception in
+  JavaScript does not un-abort it. Use `ON CONFLICT`, not try/catch, inside a caller's transaction.
+
+See [`ilmi-silent-failure-modes`](.claude/kb/) and the upstream vault for the full accounts.
 
 ## Verifying a change
 
@@ -122,18 +217,28 @@ bun test              # unit tests
 bun run dev           # server on :3000
 ```
 
-The server needs `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `ANTHROPIC_API_KEY` and
-`DATABASE_URL`. Nothing connects at boot, so dummy values are enough to exercise routes.
+The server needs `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `DATABASE_URL` and a model key.
+Nothing connects at boot, so dummy values are enough to exercise routes.
+
+⚠️ **The model key situation is inconsistent and will trip you.** `core/llm/models.ts` pins
+Anthropic model ids and config requires `ANTHROPIC_API_KEY`, while the intended provider is
+OpenRouter — which serves both chat and embeddings on one key. Nothing reads
+`OPENROUTER_API_KEY` yet. Route through a provider port before adding call sites.
 
 **Before changing retrieval, run the eval.** A retrieval change that is not measured against the
-gold set is a guess — recall can regress silently while every test passes.
+gold set is a guess — recall can regress silently while every test passes. Note that the gold set
+is currently four placeholders with empty expectations, and the metric *rewards* an empty
+expectation list, so the baseline is a perfect score over nothing. Fix that before trusting a
+number from it.
 
 ## Maintaining the vault
 
-Same contract as the other repositories: updating `.claude/kb/` is part of the work, not a
-follow-up. Changed the ingestion contract → update the note in the same commit. Made a choice that
-closed off alternatives → add `decisions/adr-NNN-slug.md` recording what was *given up*, not only
-what was gained. Bump `updated:` on anything you touch.
+Architecture, domain logic and the reasoning behind past decisions live in an Obsidian-style vault
+at [`.claude/kb/`](.claude/kb/index.md). Updating it is part of the work, not a follow-up.
+
+Changed the ingestion contract → update the note in the same commit. Made a choice that closed off
+alternatives → add `decisions/adr-NNN-slug.md` recording what was *given up*, not only what was
+gained. Bump `updated:` on anything you touch.
 
 Cross-repo links need care: `[[double brackets]]` do not resolve into the Hadith Translation vault,
 so name the repository explicitly and keep such links rare.
