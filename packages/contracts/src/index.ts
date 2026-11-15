@@ -9,6 +9,7 @@
  */
 
 export * from "./domain.ts";
+export * from "./sources.ts";
 export * from "./ingestion.ts";
 export * from "./scripture.ts";
 export * from "./enrichment.ts";

@@ -15,8 +15,10 @@ worked around · **low** cosmetic or deferred.
 ### The authenticity gate filters nothing
 `gradeAssessed` is true for **1 of 12,367** nodes. Upstream's `status` column defaults to `sahih`
 and nothing writes it after import; neither publishable book had a grading column in its source. So
-`RETRIEVAL_GRADE_FILTER = ["sahih"]` excludes nothing, and a citation **cannot currently say**
-"grading not independently assessed" — [[adr-007-citation-union]] fixes the second half.
+`RETRIEVAL_GRADE_FILTER = ["sahih"]` excludes nothing. The *second* half is now fixed —
+`Citation` requires `gradeAssessed` and the UI renders "grading not assessed" instead of a bare
+grade ([[adr-007-citation-union]]) — so a reader is no longer misled. The underlying gap remains:
+nothing has actually graded the corpus.
 Darussalam gradings are available from sunnah.com for both books but need a richer `Grade` enum in
 *both* repositories.
 
@@ -39,12 +41,6 @@ Four placeholder entries with empty expectation lists, and `recallAtK` **rewards
 So Phase B's baseline is a perfect score by construction — the worst possible starting point for a
 metric meant to catch regressions. ~10-line fix: refuse or exclude an entry with no expectations
 rather than scoring it.
-
-### Verses and tafsir are unciteable
-99,389 nodes the answer contract cannot carry. [[adr-007-citation-union]].
-
-### A book from a non-upstream source cannot validate
-`sourceSystem: z.literal("hadith-translation")`. [[adr-006-source-registry]].
 
 ### Nothing is deployed
 No `ilmi-server` ECR repository, no `ilmiTaskRole`, no registered task definition, no service.
@@ -100,6 +96,7 @@ something returns empty rather than erroring.
 | Keyword search returned nothing for weeks | The full-text index was declared over `matnAr`/`matnEn` while ingestion writes `matn_ar`/`matn_en`. An index over absent properties reports **ONLINE at 100%** and returns no rows — indistinguishable from an empty corpus |
 | `applySchema` could never repair that | `CREATE … IF NOT EXISTS` is what makes a boot-time schema idempotent, and what makes it incapable of correcting an existing wrong index. Now detects drift and drops first |
 | One replay discarded a whole chunk | Postgres **aborts** a transaction on a constraint violation; catching the exception in JavaScript does not un-abort it. Now `ON CONFLICT DO NOTHING` |
+| A hard-coded `grade: "sahih"` in the UI | `MessageTurn` spread a literal onto every card regardless of what the citation said. The contract now makes that unexpressible — `gradeAssessed` is required and the card qualifies it |
 | A renamed field silently became version 0 | `payloadVersion` → `sentVersion`; the missing field defaulted to 0, so every freshly-synced row was then classified *stale*. Now throws — `0` is a legitimate version and absence cannot be folded into it with `\|\|` |
 
 ## Related

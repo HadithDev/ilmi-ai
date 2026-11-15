@@ -26,7 +26,7 @@ preferences.
 | # | Rule | Mechanism behind it |
 |---|---|---|
 | 1 | **Grounding** — only sources in this request; "I don't have verified evidence" is a complete answer | Citation validator |
-| 2 | **Quotation** — verbatim, never retranslated or paraphrased inside quotes; state the grading, and state when it was never assessed | `gradeAssessed` on the node |
+| 2 | **Quotation** — verbatim, never retranslated or paraphrased inside quotes; state the grading, and state when it was never assessed | `gradeAssessed` on the node **and required on the citation** — the UI renders "grading not assessed" rather than a bare grade |
 | 3 | **Say what kind of claim you are making** — the rung governs the words | `rung` on every node; tier gate |
 | 4 | **Disagreement is an answer** — present each position with whose it is; never choose, average, or omit | ⚠️ **nothing in the data supports this yet** |
 | 5 | **No ruling** — lay out the evidence, name what turns on details you cannot know, direct to a scholar | — |

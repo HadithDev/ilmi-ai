@@ -10,7 +10,8 @@
  */
 
 import { Hono } from "hono";
-import { Language, type AskResponse } from "@ilmi/contracts";
+import { Language, type AskResponse,
+  type Citation } from "@ilmi/contracts";
 import type { AppEnv } from "../app.ts";
 
 export const telegram = new Hono<AppEnv>();
@@ -22,13 +23,37 @@ export const telegram = new Hono<AppEnv>();
  * beneath the prose. The grade is always shown — on every channel, an answer
  * that hides what it is built on is indistinguishable from one with no basis.
  */
+/**
+ * One line per source, for a channel with no cards.
+ *
+ * A bare grade is never printed. Upstream's grade column is an importer
+ * default on virtually every row, so "(sahih)" alone asserts the strongest
+ * word in the vocabulary about evidence nobody graded — and Telegram has no
+ * room for a tooltip to walk it back.
+ *
+ * Tafsir always names its edition: an unattributed interpretation reads as a
+ * claim about what Islam says.
+ */
+function describeCitation(citation: Citation): string {
+  switch (citation.kind) {
+    case "hadith":
+      return citation.gradeAssessed
+        ? `${citation.reference} (${citation.grade})`
+        : `${citation.reference} (grading not independently assessed)`;
+    case "verse":
+      return `Qur'an ${citation.verseKey}`;
+    case "tafsir":
+      return `${citation.edition.name} on ${citation.verseKey}`;
+  }
+}
+
 function render(response: AskResponse): string {
   const lines = [response.answer];
 
   if (response.citations.length > 0) {
     lines.push("", "—— Sources ——");
     for (const citation of response.citations) {
-      lines.push(`• ${citation.reference} (${citation.grade})`);
+      lines.push(`• ${describeCitation(citation)}`);
     }
   }
 

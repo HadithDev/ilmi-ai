@@ -21,15 +21,15 @@ some minutes later Ilmi can find any of its narrations from an everyday sentence
 
 | | Task | Done when |
 |---|---|---|
-| **A1** | Source registry — generalise `sourceSystem` from a literal to a registry | A corpus that is not from Hadith Translation can validate. [[adr-006-source-registry]] |
-| **A2** | Citation union — hadith · verse · tafsir · passage, carrying `gradeAssessed` and verification | A verse or tafsir section can reach a reader. [[adr-007-citation-union]] |
+| ~~**A1**~~ | ~~Source registry~~ — **done** `9d1f` | ✅ `SourceId` + `SOURCES` registry with a per-source review posture. Existing producer payloads still validate; an unknown source is refused. [[adr-006-source-registry]] |
+| ~~**A2**~~ | ~~Citation union~~ — **done** | ✅ `Citation` is a discriminated union over hadith · verse · tafsir. Attribution is non-optional on tafsir; `gradeAssessed` is required on hadith; a rung cannot be mismatched to a kind. UI renders all three. No `passage` variant yet — adding a union member is cheap and books are unscoped. [[adr-007-citation-union]] |
 | **A3** | Provider port + `LLM_PROVIDER`, and the embedding client | One key serves chat and embeddings; no Anthropic id is hard-coded. [[adr-008-provider-port]] |
 | **A4** | `apps/enrich` with per-corpus profiles, and the `Embedding` writer | `Embedding` nodes exist and a vector query returns rows. [[enrichment]] · [[adr-009-corpus-enrichment-profiles]] |
 | **A5** | `book.sync_completed` event → reconcile + trigger enrichment | Ilmi knows a book finished, and can say what it did not receive. [[adr-010-book-scoped-enrichment]] |
 | **A6** | Sync API + dashboard module in Hadith Translation; set `PUBLICATION_ILMI_QUEUE_URL` | A book can be synced from a UI rather than a script |
 | **A7** | Deploy Ilmi — ECR repo, `ilmiTaskRole`, task definitions, Neo4j, services | The pipeline runs in AWS, not on a laptop |
 
-**A1 and A2 are the real gate.** Both are contract changes that get rapidly more expensive: A1
+~~**A1 and A2 are the real gate.**~~ **Both landed 2026-11-15.** The reasoning, kept because it applies to every future contract change: Both are contract changes that get rapidly more expensive: A1
 while one source exists is an enum change, and after four corpora depend on the shape it is a
 migration across every writer. A2 while no retrieval exists is a type change, and afterwards it is
 a rewrite of retrieval, the agent and the UI.

@@ -15,8 +15,8 @@ advocacy, not a decision record.
 | [[adr-003-bun-and-hono]] | Bun + Hono, TypeScript everywhere, no Python | The entire Python RAG ecosystem · in-process model hosting | accepted |
 | [[adr-004-spa-over-ssr]] | Vite SPA for the app, separate site for indexable content | Organic search on the chat app · one frontend | accepted |
 | [[adr-005-epistemic-typing]] | Two axes — epistemic rung × provenance tier — on every node and edge | Simplicity · in-place promotion of good fed data · some genuinely useful answers | accepted |
-| [[adr-006-source-registry]] | A registry of sources, not `z.literal("hadith-translation")` | A compile-time single-publisher guarantee · a breaking change at the boundary | accepted · **not built** (A1) |
-| [[adr-007-citation-union]] | `Citation` becomes a union over hadith · verse · tafsir · passage, and carries `gradeAssessed` | A single flat shape · churn in six UI files | accepted · **not built** (A2) |
+| [[adr-006-source-registry]] | A registry of sources, not `z.literal("hadith-translation")` | A compile-time single-publisher guarantee · a breaking change at the boundary | **implemented** |
+| [[adr-007-citation-union]] | `Citation` becomes a union over hadith · verse · tafsir · passage, and carries `gradeAssessed` | A single flat shape · churn in six UI files | **implemented** |
 | [[adr-008-provider-port]] | One provider port for chat and embeddings, with `LLM_PROVIDER` | Directness · provider-specific features · a single known-good path | accepted · **not built** (A3) |
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size | Uniformity · recall on books · a simpler worker | accepted · **not built** (A4) |
 | [[adr-010-book-scoped-enrichment]] | Enrichment is book-scoped, triggered by `book.sync_completed` | Freshness for a trickle · producer simplicity · statelessness | accepted · **not built** (A5) |

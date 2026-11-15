@@ -14,6 +14,7 @@
  */
 
 import { z } from "zod";
+import { SourceId } from "./sources.ts";
 import {
   Grade,
   HadithId,
@@ -75,7 +76,14 @@ export const Provenance = z
     signedOffAt: z.string().datetime().optional(),
     /** Display name of the person who signed off, when there is one. */
     signedOffBy: z.string().min(1).optional(),
-    sourceSystem: z.literal("hadith-translation"),
+    /**
+     * Which source published this. See `sources.ts`.
+     *
+     * Defaulted so the existing producer — which sends this literal — keeps
+     * validating unchanged. It was a `z.literal` until a second corpus made that
+     * impossible; see adr-006.
+     */
+    sourceSystem: SourceId.default("hadith-translation"),
   })
   .refine(
     (p) => p.verification !== "human_verified" || (Boolean(p.signedOffBy) && Boolean(p.signedOffAt)),

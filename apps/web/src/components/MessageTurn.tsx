@@ -1,7 +1,8 @@
 import { BookOpen, TriangleAlert } from "lucide-react";
 import { useState } from "react";
+import type { Citation } from "@ilmi/contracts";
 import { AnswerProse } from "./AnswerProse";
-import { SourceCard } from "./SourceCard";
+import { SourceCard, type CardCitation } from "./SourceCard";
 import { TraversalTrace } from "./TraversalTrace";
 import type { Turn } from "../lib/conversation";
 
@@ -13,6 +14,65 @@ import type { Turn } from "../lib/conversation";
  * prose instead of hiding in a drawer, because evidence behind a panel is
  * evidence nobody reads.
  */
+/** Stable key per citation, whatever kind it is. */
+function citationKey(citation: Citation): string {
+  switch (citation.kind) {
+    case "hadith":
+      return String(citation.hadithId);
+    case "verse":
+      return citation.verseKey;
+    case "tafsir":
+      return citation.sectionId;
+  }
+}
+
+/**
+ * Contract citation → what a card renders.
+ *
+ * A switch rather than a spread, deliberately. The previous version read
+ * `grade: "sahih"` as a hard-coded literal — it printed the strongest word in
+ * the vocabulary on every card regardless of what the citation said, which is
+ * exactly the failure the contract now makes impossible to express. Carrying
+ * `gradeAssessed` through means the card can qualify it instead.
+ */
+function toCard(citation: Citation): CardCitation {
+  switch (citation.kind) {
+    case "hadith":
+      return {
+        kind: "hadith",
+        id: String(citation.hadithId),
+        reference: String(citation.reference),
+        collection: citation.collection,
+        ...(citation.chapterName ? { chapterName: citation.chapterName } : {}),
+        grade: citation.grade,
+        gradeAssessed: citation.gradeAssessed,
+        verification: citation.verification,
+        text: citation.text,
+        usedFor: citation.usedFor,
+      };
+    case "verse":
+      return {
+        kind: "verse",
+        id: citation.verseKey,
+        reference: `Qur'an ${citation.verseKey}`,
+        textUthmani: citation.textUthmani,
+        text: citation.translations,
+        usedFor: citation.usedFor,
+      };
+    case "tafsir":
+      return {
+        kind: "tafsir",
+        id: citation.sectionId,
+        reference: `on ${citation.verseKey}`,
+        edition: citation.edition.name,
+        ...(citation.edition.author ? { author: citation.edition.author } : {}),
+        excerpt: citation.excerpt,
+        reviewState: citation.reviewState,
+        usedFor: citation.usedFor,
+      };
+  }
+}
+
 export function MessageTurn({ turn }: { turn: Turn }) {
   const [active, setActive] = useState<number | null>(null);
 
@@ -79,7 +139,7 @@ export function MessageTurn({ turn }: { turn: Turn }) {
             <div className="space-y-3 ps-3">
               {turn.citations.map((citation, index) => (
                 <div
-                  key={`${citation.hadithId}-${index}`}
+                  key={`${citationKey(citation)}-${index}`}
                   className="rise"
                   style={{ animationDelay: `${index * 80}ms` }}
                   onMouseEnter={() => setActive(index + 1)}
@@ -87,15 +147,7 @@ export function MessageTurn({ turn }: { turn: Turn }) {
                 >
                   <SourceCard
                     index={index + 1}
-                    citation={{
-                      hadithId: String(citation.hadithId),
-                      reference: String(citation.reference),
-                      collection: citation.collection,
-                      grade: "sahih",
-                      text: citation.text,
-                      narrator: "",
-                      usedFor: citation.usedFor,
-                    }}
+                    citation={toCard(citation)}
                     active={active === index + 1}
                   />
                 </div>

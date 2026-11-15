@@ -59,8 +59,9 @@ The duplication is deliberate.
 
 ⚠️ **It currently excludes nothing.** Every node is `grade: 'sahih'` with `gradeAssessed: false`,
 because upstream's grade column is an importer default. The gate is real; what it rests on is not.
-A citation must therefore be able to say "grading not independently assessed" — which it currently
-cannot. See [[known-issues]].
+A citation can now say so: `gradeAssessed` is required on the hadith variant and the UI renders
+"grading not assessed" in place of a bare grade. The underlying gap — that nothing has graded the
+corpus — remains. See [[known-issues]].
 
 ## Modes drive depth, not just prose length
 

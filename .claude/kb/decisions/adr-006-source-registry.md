@@ -1,7 +1,7 @@
 ---
 title: "ADR-006 — A source registry, not a literal"
 updated: 2026-11-15
-status: accepted — not yet implemented (roadmap A1)
+status: accepted — implemented 2026-11-15
 ---
 
 # ADR-006 — A source registry, not a literal

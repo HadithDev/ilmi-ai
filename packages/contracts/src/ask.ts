@@ -12,7 +12,17 @@
  */
 
 import { z } from "zod";
-import { Grade, HadithId, Language, LocalisedText, Reference } from "./domain.ts";
+import {
+  EpistemicRung,
+  Grade,
+  HadithId,
+  Language,
+  LocalisedText,
+  Reference,
+  REQUIRES_ATTRIBUTION,
+  VerificationLevel,
+} from "./domain.ts";
+import { SourceId } from "./sources.ts";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Request
@@ -51,25 +61,142 @@ export type AskRequest = z.infer<typeof AskRequest>;
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**
- * A hadith used to support the answer.
+ * A source used to support the answer.
  *
- * Every claim in an answer ties to one of these. Source cards are always
- * visible — never folded behind a disclosure — because an answer whose
- * evidence is hidden is indistinguishable from an answer without any.
+ * ┌─ Why this is a union ──────────────────────────────────────────────────┐
+ * │ It was a flat object with a `hadithId`, which meant the 6,236 Verse    │
+ * │ and 93,153 TafsirSection nodes in the graph HAD NO WAY TO REACH A      │
+ * │ READER. The question that exposed it: "what should I be doing as a    │
+ * │ qawwam with my wife" is a question about Qur'an 4:34 and its          │
+ * │ commentary. The graph answers it in one query; the answer contract    │
+ * │ could not carry the result.                                           │
+ * │                                                                       │
+ * │ Object → union is the expensive change and it is done here. ADDING a  │
+ * │ variant later is cheap and additive, which is why there is no         │
+ * │ `passage` variant for books yet: inventing a shape for a corpus       │
+ * │ nobody has scoped would be guessing, and waiting costs nothing.       │
+ * └────────────────────────────────────────────────────────────────────────┘
+ *
+ * Source cards are always visible — never folded behind a disclosure —
+ * because an answer whose evidence is hidden is indistinguishable from an
+ * answer without any.
+ *
+ * See `.claude/kb/decisions/adr-007-citation-union.md`.
  */
-export const Citation = z.object({
+const CitationBase = z.object({
+  /** What this source contributed, e.g. "the forgetfulness exception".
+   *  Lets a reader check the citation actually supports the claim. */
+  usedFor: z.string(),
+  /**
+   * What kind of claim this source makes.
+   *
+   * Carried on the citation, not just on the graph node, because the renderer
+   * and the prose both need it: a `interpretation` must be shown with its
+   * attribution and must never be phrased as revelation. Duplicating it here
+   * means a UI cannot get that wrong by forgetting to look it up.
+   */
+  rung: EpistemicRung,
+  sourceSystem: SourceId,
+});
+
+export const HadithCitation = CitationBase.extend({
+  kind: z.literal("hadith"),
   hadithId: HadithId,
   reference: Reference,
   collection: z.string(),
+  /** The kitab, e.g. "The Book Of Fasting". The strongest topical signal. */
+  chapterName: z.string().optional(),
   grade: Grade,
+  /**
+   * Whether `grade` is a judgement or an unset default.
+   *
+   * Required, not optional, and this is the point of the field. Upstream's
+   * grade column defaults to `sahih` and nothing writes it after import, so
+   * `gradeAssessed` is true for 1 of 12,367 nodes. Without this a reader is
+   * shown a bare "sahih" — the strongest word in the vocabulary — on evidence
+   * nobody graded. A renderer must say "grading not independently assessed"
+   * when this is false.
+   */
+  gradeAssessed: z.boolean(),
+  /** Who checked the *text*: a machine pipeline, or additionally a person. */
+  verification: VerificationLevel,
   /** Verified translations. The model does not re-translate sacred text. */
   text: LocalisedText,
   isnadText: z.string().optional(),
-  /** What this hadith contributed, e.g. "the forgetfulness exception".
-   *  Lets a reader check the citation actually supports the claim. */
-  usedFor: z.string(),
+  rung: z.literal("transmitted"),
 });
+export type HadithCitation = z.infer<typeof HadithCitation>;
+
+export const VerseCitation = CitationBase.extend({
+  kind: z.literal("verse"),
+  verseKey: z.string(),
+  surah: z.number().int().min(1).max(114),
+  ayah: z.number().int().positive(),
+  /** The Uthmani text. This is the verse — the translations are not. */
+  textUthmani: z.string(),
+  /** Renderings. `ar` is absent by construction: the Arabic is above, and a
+   *  second Arabic field would invite a paraphrase to be stored as scripture. */
+  translations: LocalisedText.omit({ ar: true }),
+  rung: z.literal("revelation"),
+});
+export type VerseCitation = z.infer<typeof VerseCitation>;
+
+export const TafsirCitation = CitationBase.extend({
+  kind: z.literal("tafsir"),
+  sectionId: z.string(),
+  /** The verse being commented on, so a reader can see what it is about. */
+  verseKey: z.string(),
+  /**
+   * Who wrote it. **Required** — this is the whole point of the variant.
+   *
+   * An unattributed interpretation is indistinguishable from a claim about
+   * what Islam says, so the edition cannot be optional and cannot be omitted
+   * by a renderer that finds it inconvenient.
+   */
+  edition: z.object({
+    name: z.string().min(1),
+    author: z.string().min(1).optional(),
+    language: Language,
+  }),
+  sectionTitle: z.string().optional(),
+  /** The quoted passage. Tafsir sections run long; an answer quotes a span. */
+  excerpt: z.string().min(1),
+  /**
+   * How much human attention this passage has had.
+   *
+   * `imported` describes all 93,153 sections today — bulk-loaded, unreviewed.
+   * It must reach the reader: it is the difference between "Ibn Kathir holds"
+   * and "a source we have checked says".
+   */
+  reviewState: z.enum(["imported", "reviewed", "signed_off"]),
+  rung: z.literal("interpretation"),
+});
+export type TafsirCitation = z.infer<typeof TafsirCitation>;
+
+export const Citation = z.discriminatedUnion("kind", [
+  HadithCitation,
+  VerseCitation,
+  TafsirCitation,
+]);
 export type Citation = z.infer<typeof Citation>;
+
+/**
+ * Must a renderer show an attribution alongside this citation?
+ *
+ * True for anything on the `interpretation` or `reasoned` rung. Exported so
+ * the rule lives in one place rather than being re-derived per surface.
+ */
+export const citationNeedsAttribution = (c: Citation): boolean =>
+  REQUIRES_ATTRIBUTION.has(c.rung);
+
+/**
+ * Must a renderer qualify the grading shown on this citation?
+ *
+ * True when a hadith carries a grade nobody assessed — which is currently
+ * almost all of them.
+ */
+export const citationGradeIsUnassessed = (c: Citation): boolean =>
+  c.kind === "hadith" && !c.gradeAssessed;
 
 /**
  * One hop of the path retrieval took through the graph.

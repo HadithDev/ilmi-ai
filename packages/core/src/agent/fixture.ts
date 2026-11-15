@@ -17,7 +17,13 @@
  * └──────────────────────────────────────────────────────────────────────────┘
  */
 
-import type { AskRequest, AskResponse, AskStreamEvent, Citation } from "@ilmi/contracts";
+import type {
+  AskRequest,
+  AskResponse,
+  AskStreamEvent,
+  Citation,
+  HadithCitation,
+} from "@ilmi/contracts";
 import type { Agent } from "./types.ts";
 
 // Plain text, no markdown. `AnswerProse` renders prose rather than markup —
@@ -30,10 +36,19 @@ const FIXTURE_NOTICE =
 
 const CITATIONS: Citation[] = [
   {
-    hadithId: "bukhari-1933" as Citation["hadithId"],
-    reference: "Sahih Bukhari 1933" as Citation["reference"],
+    kind: "hadith",
+    rung: "transmitted",
+    sourceSystem: "hadith-translation",
+    hadithId: "bukhari-1933" as HadithCitation["hadithId"],
+    reference: "Sahih Bukhari 1933" as HadithCitation["reference"],
     collection: "Sahih Bukhari",
     grade: "sahih",
+    // Both required by the contract, and both deliberately pessimistic:
+    // upstream's grade column is an importer default on ~all rows, and most of
+    // the corpus has no human signer. A fixture that claimed otherwise would
+    // exercise a state the real corpus cannot produce.
+    gradeAssessed: false,
+    verification: "ai_checked",
     text: {
       ar: "مَنْ نَسِيَ وَهُوَ صَائِمٌ فَأَكَلَ أَوْ شَرِبَ فَلْيُتِمَّ صَوْمَهُ، فَإِنَّمَا أَطْعَمَهُ اللَّهُ وَسَقَاهُ",
       ur: "جو شخص روزے کی حالت میں بھول کر کھا پی لے تو اسے چاہیے کہ اپنا روزہ پورا کرے، کیونکہ اسے اللہ نے کھلایا اور پلایا ہے۔",
@@ -42,10 +57,19 @@ const CITATIONS: Citation[] = [
     usedFor: "the forgetfulness exception",
   },
   {
-    hadithId: "muslim-1155" as Citation["hadithId"],
-    reference: "Sahih Muslim 1155" as Citation["reference"],
+    kind: "hadith",
+    rung: "transmitted",
+    sourceSystem: "hadith-translation",
+    hadithId: "muslim-1155" as HadithCitation["hadithId"],
+    reference: "Sahih Muslim 1155" as HadithCitation["reference"],
     collection: "Sahih Muslim",
     grade: "sahih",
+    // Both required by the contract, and both deliberately pessimistic:
+    // upstream's grade column is an importer default on ~all rows, and most of
+    // the corpus has no human signer. A fixture that claimed otherwise would
+    // exercise a state the real corpus cannot produce.
+    gradeAssessed: false,
+    verification: "ai_checked",
     text: {
       ar: "إِذَا نَسِيَ فَأَكَلَ وَشَرِبَ فَلْيُتِمَّ صَوْمَهُ",
       en: "If he forgets and eats and drinks, let him complete his fast.",

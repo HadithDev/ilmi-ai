@@ -4,18 +4,60 @@ import { cn, GradeChip, ScriptureBlock } from "@ilmi/ui";
 
 
 
-/** What a card needs to render. Kept local rather than importing the contract
- *  type, because a stored citation and a live one differ slightly and the card
- *  should not care which it was given. */
-export interface CardCitation {
-  hadithId: string;
-  reference: string;
-  collection: string;
-  grade: string;
-  text: { ar?: string | undefined; ur?: string | undefined; en?: string | undefined };
-  narrator?: string | undefined;
-  usedFor: string;
-}
+/**
+ * What a card needs to render.
+ *
+ * Kept local rather than importing the contract type, because a stored
+ * citation and a live one differ slightly and the card should not care which
+ * it was given. It is a union for the same reason the contract is: the graph
+ * holds verses and commentary as well as narrations, and a card that can only
+ * shape a hadith is a card those sources cannot reach a reader through.
+ */
+export type CardCitation =
+  | {
+      kind: "hadith";
+      id: string;
+      /** The citation line, e.g. "Sahih Bukhari 1933". */
+      reference: string;
+      collection: string;
+      /** The kitab. Shown because it is the strongest topical signal we have. */
+      chapterName?: string | undefined;
+      grade: string;
+      /**
+       * Whether anyone actually graded it.
+       *
+       * Not optional. Upstream's grade column is an importer default on
+       * virtually every row, so a card that prints a bare "sahih" asserts the
+       * strongest word in the vocabulary about evidence nobody assessed.
+       */
+      gradeAssessed: boolean;
+      /** Whether a person read the text, or only a checking pipeline. */
+      verification: "ai_checked" | "human_verified";
+      text: { ar?: string | undefined; ur?: string | undefined; en?: string | undefined };
+      narrator?: string | undefined;
+      usedFor: string;
+    }
+  | {
+      kind: "verse";
+      id: string;
+      reference: string;
+      /** The Uthmani text. This *is* the verse; the renderings are not. */
+      textUthmani: string;
+      text: { ur?: string | undefined; en?: string | undefined };
+      usedFor: string;
+    }
+  | {
+      kind: "tafsir";
+      id: string;
+      reference: string;
+      /** Required. An unattributed interpretation reads as a claim about Islam. */
+      edition: string;
+      author?: string | undefined;
+      excerpt: string;
+      /** `imported` describes every section today — bulk-loaded, unreviewed. */
+      reviewState: "imported" | "reviewed" | "signed_off";
+      usedFor: string;
+    };
 
 /**
  * One piece of evidence, in the margin.
@@ -29,6 +71,52 @@ export interface CardCitation {
  * That ordering is deliberate: the Arabic is the hadith; a translation, even a
  * verified one, is a reading of it.
  */
+/**
+ * A grade a reader can trust, or an honest statement that they cannot.
+ *
+ * Upstream's grade column defaults to `sahih` and nothing writes it after
+ * import, so for virtually the whole corpus the grade is a default rather than
+ * a judgement. Printing it bare would be the single most misleading thing this
+ * interface could do — so when nobody assessed it, the card says so instead.
+ */
+function GradeOrCaveat({ grade, assessed }: { grade: string; assessed: boolean }) {
+  if (assessed) return <GradeChip grade={grade} className="shrink-0" />;
+  return (
+    <span
+      title="This collection's source carried no grading field, so the recorded grade is a default rather than a scholarly judgement."
+      className={cn(
+        "shrink-0 rounded border border-line-strong px-2 py-0.5",
+        "font-mono text-[0.625rem] tracking-wide text-ink-faint",
+      )}
+    >
+      grading not assessed
+    </span>
+  );
+}
+
+/** What kind of claim this is, in the reader's words rather than the schema's. */
+function RungLabel({ kind }: { kind: CardCitation["kind"] }) {
+  const label =
+    kind === "verse" ? "Qur'an" : kind === "tafsir" ? "Commentary" : "Narration";
+  return (
+    <span className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+      {label}
+    </span>
+  );
+}
+
+/**
+ * One piece of evidence, in the margin.
+ *
+ * These are the reason the product exists, so they get a column of their own
+ * rather than a row of chips beneath the answer. The numeral ties the card to
+ * its reference marker in the prose, the way an apparatus ties a gloss to the
+ * text it comments on.
+ *
+ * The original Arabic is shown by default and the translation is expandable.
+ * That ordering is deliberate: the Arabic is the source; a translation, even a
+ * verified one, is a reading of it.
+ */
 export function SourceCard({
   index,
   citation,
@@ -39,7 +127,18 @@ export function SourceCard({
   active?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const translations = (["en", "ur"] as const).filter((lang) => citation.text[lang]);
+
+  // The Arabic shown without expanding, and what sits behind the toggle.
+  const primary =
+    citation.kind === "hadith"
+      ? citation.text.ar
+      : citation.kind === "verse"
+        ? citation.textUthmani
+        : undefined;
+  const translations =
+    citation.kind === "tafsir"
+      ? []
+      : (["en", "ur"] as const).filter((lang) => citation.text[lang]);
 
   return (
     <article
@@ -64,23 +163,48 @@ export function SourceCard({
 
       <header className="flex items-start justify-between gap-3 px-5 pt-4 pb-3">
         <div className="min-w-0">
-          <p className="truncate font-mono text-xs tracking-wide text-ink">{citation.reference}</p>
-          {citation.narrator && (
+          <RungLabel kind={citation.kind} />
+          <p className="mt-1 truncate font-mono text-xs tracking-wide text-ink">
+            {citation.reference}
+          </p>
+
+          {citation.kind === "hadith" && citation.narrator && (
             <p className="mt-1 truncate text-xs text-ink-faint">
               Narrated by {citation.narrator}
             </p>
           )}
+
+          {/* Attribution is not decoration here — see the contract. */}
+          {citation.kind === "tafsir" && (
+            <p className="mt-1 truncate text-xs text-ink-faint">
+              {citation.author ? `${citation.edition} · ${citation.author}` : citation.edition}
+            </p>
+          )}
         </div>
-        <GradeChip grade={citation.grade} className="shrink-0" />
+
+        {citation.kind === "hadith" && (
+          <GradeOrCaveat grade={citation.grade} assessed={citation.gradeAssessed} />
+        )}
       </header>
 
-      {citation.text.ar && (
+      {primary && (
         <div className="border-t border-line/60 px-5 py-4">
-          <ScriptureBlock script="ar">{citation.text.ar}</ScriptureBlock>
+          <ScriptureBlock script="ar">{primary}</ScriptureBlock>
         </div>
       )}
 
-      {translations.length > 0 && (
+      {citation.kind === "tafsir" && (
+        <div className="border-t border-line/60 px-5 py-4">
+          <p className="text-sm leading-relaxed text-ink-muted">{citation.excerpt}</p>
+          {citation.reviewState === "imported" && (
+            <p className="mt-3 font-mono text-[0.625rem] tracking-wide text-ink-faint">
+              One commentator&rsquo;s reading · not independently reviewed
+            </p>
+          )}
+        </div>
+      )}
+
+      {translations.length > 0 && citation.kind !== "tafsir" && (
         <>
           <button
             type="button"

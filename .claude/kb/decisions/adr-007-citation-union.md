@@ -1,7 +1,7 @@
 ---
 title: "ADR-007 — Citation is a union, and admits what it does not know"
 updated: 2026-11-15
-status: accepted — not yet implemented (roadmap A2)
+status: accepted — implemented 2026-11-15
 ---
 
 # ADR-007 — Citation is a union

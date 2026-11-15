@@ -22,6 +22,7 @@
  */
 
 import { z } from "zod";
+import { SourceId } from "./sources.ts";
 import { EpistemicRung, HadithId, Language, LocalisedText, ProvenanceTier } from "./domain.ts";
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -59,7 +60,14 @@ export function parseVerseKey(key: VerseKey): { surah: number; ayah: number } {
  * it states that plainly rather than borrowing the stronger word.
  */
 export const ScriptureProvenance = z.object({
-  sourceSystem: z.literal("hadith-translation"),
+  /**
+   * Which source published this. See `sources.ts`.
+   *
+   * Defaulted so the existing producer — which sends this literal — keeps
+   * validating unchanged. It was a `z.literal` until a second corpus made that
+   * impossible; see adr-006.
+   */
+  sourceSystem: SourceId.default("hadith-translation"),
   tier: ProvenanceTier.default("sovereign"),
   rung: EpistemicRung,
   /**
