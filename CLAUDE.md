@@ -2,6 +2,43 @@
 
 Engineering guide for this repository.
 
+> ## Read the docs first — they are the plan of record
+>
+> The knowledge base at [`.claude/kb/`](.claude/kb/index.md) is not reference material to consult
+> when stuck. It is **what we agreed to build and in what order**, and it binds this session as
+> much as the code does.
+>
+> **Before changing anything:**
+> 1. [`system-overview`](.claude/kb/system-overview.md) — what this is and how it fits together
+> 2. [`roadmap`](.claude/kb/roadmap.md) — **the plan of record.** Work that does not serve the
+>    current phase does not go in. It also lists what is deliberately *not* being built yet, so
+>    nobody helpfully builds it
+> 3. [`working-agreement`](.claude/kb/working-agreement.md) — the process, including the
+>    docs-change contract below
+> 4. [`known-issues`](.claude/kb/quality/known-issues.md) — several are traps where the obvious
+>    fix breaks something else
+> 5. [`decision-register`](.claude/kb/decisions/decision-register.md) — if a decision exists,
+>    follow it. Disagreeing is fine; **silently diverging is not** — supersede the ADR instead
+>
+> **Every change updates the docs in the same commit.** Not afterwards, not in a follow-up:
+>
+> | You changed | Update |
+> |---|---|
+> | an ingestion contract | `domain/ingestion.md` |
+> | node labels, edges, rungs, tiers | `domain/knowledge-graph.md` |
+> | what enrichment produces or embeds | `domain/enrichment.md` |
+> | retrieval or the agent loop | `domain/retrieval.md` · `domain/guardrails.md` |
+> | **the plan, or you finished a phase task** | **`roadmap.md`** |
+> | **anything that closes off an alternative** | **a new `decisions/adr-NNN-slug.md` AND a row in `decision-register.md`** |
+> | something listed in known-issues | remove it from there |
+> | found a problem you are not fixing | add it there, with a severity |
+> | any note at all | bump its `updated:` field |
+>
+> A note that lags reality is worse than no note, because the next reader trusts it. If you find
+> one that has drifted, fixing it is part of whatever you are doing.
+>
+> **New architectural decision or plan change → the docs change too, every time.** No exceptions.
+
 ## What this is
 
 **A sovereign Islamic knowledge engine.** Someone brings a question — a problem, a confusion, a
@@ -233,12 +270,16 @@ number from it.
 
 ## Maintaining the vault
 
-Architecture, domain logic and the reasoning behind past decisions live in an Obsidian-style vault
-at [`.claude/kb/`](.claude/kb/index.md). Updating it is part of the work, not a follow-up.
+The contract is at the top of this file and in
+[`working-agreement`](.claude/kb/working-agreement.md). Two points worth repeating:
 
-Changed the ingestion contract → update the note in the same commit. Made a choice that closed off
-alternatives → add `decisions/adr-NNN-slug.md` recording what was *given up*, not only what was
-gained. Bump `updated:` on anything you touch.
+- **An ADR must record what was given up**, not only what was gained. One that lists only benefits
+  is advocacy, not a decision record.
+- **Cross-repo links do not resolve.** Wiki links reach only inside this vault; name the Hadith
+  Translation repository explicitly and keep such references rare.
 
-Cross-repo links need care: `[[double brackets]]` do not resolve into the Hadith Translation vault,
-so name the repository explicitly and keep such links rare.
+Check the vault's links after editing it:
+
+```bash
+bun run kb:check      # every [[link]] resolves, and nothing is orphaned
+```

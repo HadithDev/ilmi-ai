@@ -1,0 +1,90 @@
+---
+title: Enrichment and embeddings
+updated: 2026-11-15
+---
+
+# Enrichment and embeddings
+
+> **Status: specified, not built.** `packages/contracts/src/enrichment.ts` defines the full output
+> schema. There is no enrichment worker, no embedding provider, and **zero `Embedding` nodes**.
+> Phase A4 in [[roadmap]].
+
+## The problem it exists to solve
+
+Someone types: *"I rinsed my mouth for wudu and swallowed some water by accident — is my fast
+broken?"*
+
+The narration that resolves it is about **forgetting** while fasting. The two texts share no content
+words — not in Arabic, not in the English translation. Embedding the matn and searching it with that
+question ranks the right narration low or misses it.
+
+This is the vocabulary gap, and it is why the system needs more than a vector store. **The fix is
+not a better embedding model; it is embedding something other than the matn.**
+
+## What enrichment produces
+
+One model call per item, covering all three languages at once. Output validated against
+`EnrichmentOutput` — the same schema is handed to the model as its structured-output schema, so
+"what we asked for" and "what we accept" cannot drift.
+
+| Field | Becomes | Why |
+|---|---|---|
+| `answersQuestions` | `question` vectors | **The one that closes the gap.** The questions this text answers, phrased as a person would ask |
+| `scenarios` | `scenario` vectors + `Scenario` nodes | What situational questions match on |
+| `summary` | `summary` vector | Broad topical queries |
+| `concepts` | `Concept` nodes, salience-weighted | So a passing mention does not compete with the subject |
+| `issue`, `topicPath` | `Topic` placement | The curated fiqh hierarchy |
+| `quranRefs` | candidate `REFERENCES_VERSE` | **Derived** — a hint, never a citable edge |
+| `corroborationHints` | hints only | Carries **no** claim about which text governs. Abrogation is a scholar's judgement and arrives signed off |
+
+## Vector kinds
+
+`VectorKind` = `matn` · `question` · `scenario` · `summary`. Multiple vectors per item, all
+resolving to the same node, so any angle of approach finds it.
+
+Stored as `(:Hadith)-[:HAS_EMBEDDING]->(:Embedding { kind, language, vector, text })` — a node
+rather than a property because an item has ~30 of them and Neo4j indexes one property per index.
+`text` is retained so an index can be rebuilt without re-running enrichment.
+
+## Enrichment depth scales inversely with corpus size
+
+**The constraint that shapes the whole design.** See [[adr-009-corpus-enrichment-profiles]].
+
+| Corpus | Items | Profile | Vectors |
+|---|---|---|---|
+| Hadith | ≤ 300,000 | full — questions, scenarios, summary | ~9M · ~36 GB |
+| Books | ~8,500 × ~1,000 passages | **chunk + embed own text only** | ~8.5M · ~34 GB |
+
+Full enrichment on books would be ~255M vectors, around a terabyte. It is also unnecessary: a
+book's prose is already much closer to how a person writes than a 7th-century matn is, so the
+vocabulary gap is far narrower.
+
+## Model and provider
+
+| Job | Model | Why |
+|---|---|---|
+| Embeddings | `baai/bge-m3` via OpenRouter | 1024-dim (matches the declared constant), 8192-token, 100+ languages with focused tuning on 30 including Urdu. **One shared space for ar + ur + en**, so an Urdu question matches an Arabic matn. Open-weight, so self-hosting later keeps every stored vector valid |
+| Enrichment | `claude-haiku-4.5:batch`, or `qwen3-235b` if it holds the schema | Fixed schema, no reasoning, no latency requirement — the cheapest model that reliably holds the schema wins. Batch halves the price |
+
+**Never mix vectors from different models in one index.** Cosine distance between them is
+meaningless. Upstream already holds 768-dim verse embeddings from an unknown model; they are
+deliberately **not** imported for this reason.
+
+## Versioning and re-derivation
+
+`StoredEnrichment` carries `enrichmentVersion` and `model`. When either changes the corpus is
+**re-derived, not patched** — cheap, because the raw payloads are retained and the graph is
+rebuildable. `upsertTranslationBatch` takes a `force` option for exactly this; the version guard
+otherwise discards a replay at the same version, which silently makes a deliberate re-derivation a
+no-op.
+
+## When it runs
+
+**Book-scoped, triggered by `book.sync_completed`** — not per row. Enrichment reads all three
+languages at once, so firing on first sight wastes a call that a later language invalidates. With
+manual book-at-a-time ingestion the book is the natural batch boundary. See
+[[adr-010-book-scoped-enrichment]].
+
+## Related
+
+[[knowledge-graph]] · [[retrieval]] · [[ingestion]] · [[adr-009-corpus-enrichment-profiles]]

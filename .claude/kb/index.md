@@ -1,61 +1,74 @@
 ---
 title: Knowledge base index
-updated: 2026-11-08
+updated: 2026-11-15
 ---
 
 # Ilmi AI — knowledge base
 
-Map of content for this repository. Notes are small and cross-linked on purpose: read the one you
-need, follow links outward, don't load the whole vault.
+Map of content. Notes are small and cross-linked on purpose: read the one you need, follow links
+outward, don't load the whole vault.
 
-**If you only read one file, read [[system-overview]].**
+**Read [[system-overview]] first, then [[roadmap]].** The roadmap is the plan of record — work that
+does not serve the current phase does not go in.
 
-> **Status:** this vault is being written alongside the code. Entries marked *(to write)* are
-> planned notes, not missing ones — the design they describe is settled and lives in the system plan
-> until it lands here. Do not treat an unwritten note as an undecided question.
+## Start here
 
-## Orientation
-- [[system-overview]] — what this is and how the pieces fit *(to write)*
-- [[glossary]] — hadith vocabulary and system terms *(to write)*
-
-## Domain
-- [[knowledge-graph]] — nodes, edges, trust tiers, provenance *(to write)*
-- [[ingestion]] — the four corpora, the publishable predicate, what is outstanding
-- [[ingestion-contract]] — what crosses the boundary, and when *(to write)*
-- [[enrichment]] — extraction and linking stages *(to write)*
-- [[retrieval]] — hybrid search, traversal, the agent loop *(to write)*
-- [[answer-modes]] — cite · explain · context *(to write)*
-- [[guardrails]] — grounding, citation, the no-fatwa boundary *(to write)*
+| Note | What it answers |
+|---|---|
+| [[system-overview]] | What this is, who it serves, how the pieces fit |
+| [[roadmap]] | What phase we are in, and **what not to build yet** |
+| [[working-agreement]] | How to change this repository without going off-plan |
+| [[glossary]] | A term you do not recognise |
 
 ## Architecture
-- [[monorepo-layout]] — apps, packages, the rule for adding one *(to write)*
-- [[services]] — server, ingest, how they deploy *(to write)*
-- [[data-stores]] — Neo4j, Postgres, Redis — what lives where *(to write)*
-- [[model-routing]] — which model does which job, and why *(to write)*
+
+| Note | What it answers |
+|---|---|
+| [[system-diagram]] | The whole system in one picture, with what each boundary guarantees |
+| [[knowledge-graph]] | Node labels, edges, rungs, tiers, indexes |
+
+## Domain
+
+| Note | What it answers |
+|---|---|
+| [[ingestion]] | How a book gets from upstream into the graph |
+| [[enrichment]] | How embeddings are generated and stored, and why 30 per narration |
+| [[retrieval]] | How a question finds its evidence |
+| [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
 
 ## Delivery
-- [[local-dev]] — bun install → running locally *(to write)*
-- [[cicd-pipeline]] *(to write)*
-- [[runbooks]] — rebuild the graph · replay the feed · roll back *(to write)*
+
+| Note | What it answers |
+|---|---|
+| [[local-dev]] | Getting it running, and seeding from production |
+| [[runbooks]] | Sync a book · rebuild the graph · force a re-derivation · diagnose empty retrieval |
 
 ## Quality
-- [[evaluation]] — the gold set, the metrics, how to run it *(to write)*
-- [[known-issues]] — open problems, with severity *(to write)*
 
-## Security
-- [[secrets-and-credentials]] *(to write)*
+| Note | What it answers |
+|---|---|
+| [[evaluation]] | The gold set, the metrics, and why today's baseline is meaningless |
+| [[known-issues]] | What is broken or missing, with severity |
 
 ## Decisions
-Four ADRs are already implied by choices made during planning. Each closed off a real alternative,
-and the reasoning — including what was given up — should be written down before it is forgotten:
 
-- [[adr-001-read-only-consumer]] — gave up local curation and the scholar console *(to write)*
-- [[adr-002-neo4j-over-relational-graph]] — gave up reusing the existing Postgres *(to write)*
-- [[adr-003-bun-and-hono]] — gave up team familiarity with Express/Node *(to write)*
-- [[adr-004-spa-over-ssr]] — gave up organic search on the chat app *(to write)*
-- [[adr-005-epistemic-typing]] — gave up a single trust axis, and in-place promotion of fed data
+[[decision-register]] — every decision in one table, **with what it gave up**.
+
+| ADR | |
+|---|---|
+| [[adr-001-read-only-consumer]] | Ilmi authors no religious content |
+| [[adr-002-neo4j-over-relational-graph]] | Neo4j for the corpus |
+| [[adr-003-bun-and-hono]] | Bun, TypeScript, no Python |
+| [[adr-004-spa-over-ssr]] | SPA for the app, separate site for search |
+| [[adr-005-epistemic-typing]] | Epistemic rung × provenance tier |
+| [[adr-006-source-registry]] | A source registry, not a literal |
+| [[adr-007-citation-union]] | Citation as a union, admitting what it does not know |
+| [[adr-008-provider-port]] | One provider port for chat and embeddings |
+| [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size |
+| [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event |
 
 ## Related
+
 The upstream system has its own vault covering the corpus, the verification pipeline and the shared
-AWS account. It lives in the `hadith_translation_backend` repository at `.claude/kb/` — reference it
-by name, since `[[links]]` do not resolve across repositories.
+AWS account. It lives in the `hadith_translation_backend` repository at `docs/kb/` — reference it by
+name — wiki links do not resolve across repositories.

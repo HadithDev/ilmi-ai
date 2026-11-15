@@ -1,6 +1,6 @@
 ---
 title: Ingestion — how the corpus gets here
-updated: 2026-11-08
+updated: 2026-11-15
 ---
 
 # Ingestion
@@ -26,9 +26,31 @@ Publishable hadith by collection: **Sahih Bukhari** 2,526 (ar 2,463 / en 2,451 /
 Re-measure before sizing anything on these. The set grew 73% in five weeks — 13,034 translations on
 2026-10-03, 22,537 on 2026-11-08 — and 7,245 sign-offs landed in the first week of November alone.
 
-## The publishable predicate
+## The gate is PROCESSED, with the sign-off carried as data
 
-Only a **named human sign-off** counts. Upstream uses "verified" for three different things and the
+By instruction the sync gate is upstream's terminal `PROCESSED` stage — 129,363 translations /
+49,656 hadith across 18 books, including all six canonical collections. The human sign-off is no
+longer the gate; it travels as `provenance.verification` (`ai_checked` | `human_verified`) so an
+answer can tell a reader which kind of checking a text has had.
+
+That distinction is load-bearing: **four of the six canonical collections have zero human
+sign-offs.** Collapsing the two would present 106,826 machine-checked texts as though a scholar had
+read them.
+
+`SYNCABLE_SQL` and `NEEDS_SYNC_SQL` live in `publication/ilmiSync.js` upstream. "Needs sync" is a
+**version comparison**, never a boolean — a row synced and then corrected is *in* Ilmi carrying
+superseded wording while its status still says `synced`.
+
+## What is coming: a completion event
+
+Ilmi has no way to know a book is finished, so enrichment has no non-arbitrary trigger.
+`book.sync_completed` solves that and gives reconciliation for free — see
+[[adr-010-book-scoped-enrichment]]. Not built.
+
+## The older, stricter predicate
+
+`PUBLISHABLE_SQL` upstream still means **a named human sign-off** and other code reads it with that
+meaning. Upstream uses "verified" for three different things and the
 other two leave text nobody has read:
 
 ```sql
@@ -134,5 +156,5 @@ rejections for genuinely empty tafsir content.
 
 ## Related
 
-[[adr-005-epistemic-typing]] · [[knowledge-graph]] · [[ingestion-contract]] · upstream repo's
-`docs/kb/delivery/publication-to-ilmi.md`
+[[adr-005-epistemic-typing]] · [[knowledge-graph]] · [[enrichment]] · [[adr-006-source-registry]] ·
+[[adr-010-book-scoped-enrichment]] · [[runbooks]] · upstream repo's `docs/kb/delivery/publication-to-ilmi.md`

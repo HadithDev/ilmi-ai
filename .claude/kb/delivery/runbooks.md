@@ -1,0 +1,85 @@
+---
+title: Runbooks
+updated: 2026-11-15
+---
+
+# Runbooks
+
+## Sync one book from Hadith Translation
+
+The intended flow, once Phase A6 lands. Until then the bootstrap seeder in [[local-dev]] is the
+only working path.
+
+1. **Check what is outstanding.** The per-book summary reports `syncable`, `synced`, `stale`,
+   `never`, `queued`, `failed` and `humanVerified`.
+2. **Dry run first.** Validates every payload against the contract and writes nothing. Worth doing
+   on any book nobody has synced before.
+3. **Enqueue.** Nothing leaves the building — the relay is the irreversible step, so a backfill can
+   be staged in full and released at a controlled rate.
+4. **Run the relay** with a rate limit. **`--rate` is consumer protection, not ours:** Ilmi runs a
+   model per narration, and an unthrottled release of 21,000 rows will exhaust its provider quota.
+   Start at 10–20 msg/s.
+5. **Watch the ledger.** `synced` should climb; `failed` should not.
+
+⚠️ **`stale` and `never` mean different things.** `never` is work not yet started. `stale` is text
+that changed after it was published and is **actively wrong downstream**.
+
+## Rebuild the graph from scratch
+
+The graph is derived and disposable, so this is routine rather than recovery.
+
+```bash
+# wipe
+MATCH (n) DETACH DELETE n
+
+# reseed in dependency order
+UPSTREAM_DATABASE_URL=… bun run apps/ingest/src/bootstrap/run.ts --only quran,hadith,tafsir,links
+```
+
+Then re-enrich. Note that `applySchema` runs at worker boot and repairs full-text index drift.
+
+## Force a re-derivation
+
+When a property is added to the projection or enrichment changes, every event arrives at the
+version already applied and **the version guard discards all of them** — a replay silently does
+nothing.
+
+`upsertTranslationBatch(graph, events, { force: true })` bypasses the guard. Deliberately not the
+default: a caller has to say it meant to overwrite. Versions are still written, so a forced pass
+leaves the graph in the same state a fresh load would.
+
+## Diagnose "retrieval returns nothing"
+
+Work down this list before suspecting the data. Every item here has actually happened.
+
+1. **Are there any `Embedding` nodes?** `MATCH (e:Embedding) RETURN count(e)`. If zero, semantic
+   retrieval is absent, not broken.
+2. **Does the full-text index cover properties that exist?**
+   `SHOW INDEXES YIELD name, properties WHERE type = 'FULLTEXT'` and compare against what `upsert.ts`
+   writes. An index over absent properties reports **ONLINE at 100%** and returns no rows.
+3. **Did the index finish rebuilding?** It is asynchronous. Wait, then retry.
+4. **Is the grade filter excluding everything?** It should exclude nothing today — if it excludes
+   anything, something changed.
+5. **Is the tier gate rejecting the path?** One fed hop makes a whole chain uncitable, by design.
+
+## Diagnose "the queue is full / messages are dead-lettering"
+
+1. **Read the DLQ.** The payload says which event type and which id.
+2. **Validate it against the contract** — `InboundEvent.safeParse`. A schema mismatch is the common
+   cause after a contract change.
+3. **Check for a missing Cypher parameter.** The bolt driver drops `undefined` map entries rather
+   than sending null, and Neo4j then rejects the statement. `?? null` everywhere.
+4. **Was it `held` rather than failed?** A verse-hadith link whose hadith is not yet ingested is
+   held, which is correct and not an error.
+
+## Backups
+
+| What | Why | How |
+|---|---|---|
+| **Raw event archive** | The master copy on this side of the boundary; makes every healing loop possible | Object storage, versioned |
+| **Postgres** — conversations, feedback | **Irreplaceable.** Nobody can reconstruct what was asked or answered | Point-in-time recovery |
+| **Neo4j** | Snapshots to avoid re-paying the embedding bill, **not** to avoid loss | Periodic snapshot |
+| **The gold set** | Small, slow to produce, and the only thing that says whether anything works | Version control, not a database |
+
+## Related
+[[local-dev]] · [[ingestion]] · [[known-issues]]

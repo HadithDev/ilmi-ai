@@ -1,0 +1,99 @@
+---
+title: Roadmap — the phases, and what not to build yet
+updated: 2026-11-15
+---
+
+# Roadmap
+
+**This note is the plan of record.** If a change does not serve the current phase, it does not go
+in — raise it instead and it gets scheduled. If the plan itself changes, this note changes in the
+same commit, and a significant change gets an ADR.
+
+The phases are ordered by dependency, not by appetite. Each one ends in something that can be
+demonstrated.
+
+---
+
+## Phase A — make one book usable end to end
+
+**Goal:** an operator picks Sahih Bukhari in the Hadith Translation dashboard, presses sync, and
+some minutes later Ilmi can find any of its narrations from an everyday sentence.
+
+| | Task | Done when |
+|---|---|---|
+| **A1** | Source registry — generalise `sourceSystem` from a literal to a registry | A corpus that is not from Hadith Translation can validate. [[adr-006-source-registry]] |
+| **A2** | Citation union — hadith · verse · tafsir · passage, carrying `gradeAssessed` and verification | A verse or tafsir section can reach a reader. [[adr-007-citation-union]] |
+| **A3** | Provider port + `LLM_PROVIDER`, and the embedding client | One key serves chat and embeddings; no Anthropic id is hard-coded. [[adr-008-provider-port]] |
+| **A4** | `apps/enrich` with per-corpus profiles, and the `Embedding` writer | `Embedding` nodes exist and a vector query returns rows. [[enrichment]] · [[adr-009-corpus-enrichment-profiles]] |
+| **A5** | `book.sync_completed` event → reconcile + trigger enrichment | Ilmi knows a book finished, and can say what it did not receive. [[adr-010-book-scoped-enrichment]] |
+| **A6** | Sync API + dashboard module in Hadith Translation; set `PUBLICATION_ILMI_QUEUE_URL` | A book can be synced from a UI rather than a script |
+| **A7** | Deploy Ilmi — ECR repo, `ilmiTaskRole`, task definitions, Neo4j, services | The pipeline runs in AWS, not on a laptop |
+
+**A1 and A2 are the real gate.** Both are contract changes that get rapidly more expensive: A1
+while one source exists is an enum change, and after four corpora depend on the shape it is a
+migration across every writer. A2 while no retrieval exists is a type change, and afterwards it is
+a rewrite of retrieval, the agent and the UI.
+
+A6 and A7 are operational and can proceed in parallel with anything.
+
+---
+
+## Phase B — answer a question
+
+**Goal:** `POST /v1/ask` returns a grounded, cited answer, and the quality of it is measured rather
+than asserted.
+
+| | Task | Done when |
+|---|---|---|
+| **B1** | Gold set — 50 questions, three languages, each paired with what should answer it | A recall number means something. [[evaluation]] |
+| **B2** | Hybrid retrieval — vector per kind, full-text, kitab traversal, rank fusion, tier gate | hit rate > 0.85 on B1 · tier leakage zero |
+| **B3** | The agent — plan, retrieve, reflect, generate, validate citations | The 501 is gone |
+| **B4** | Load the isnad — 2,875 narrators and 34,153 links already scraped | A narration shows its chain; narrator traversal works |
+| **B5** | Research mode — saved runs with a corpus watermark | A citation can be re-verified against the corpus state that produced it |
+
+**B1 must start before B2**, and it depends on a person rather than on code. Without it every
+retrieval change afterwards is unmeasured — and the metric currently *rewards* an empty expectation
+list, so today's baseline is a perfect score over nothing. Fix that first; see [[known-issues]].
+
+---
+
+## Phase C — books, and the thing that beats a bigger index
+
+**Goal:** the corpus grows past hadith, and a disagreement becomes something you can query.
+
+| | Task | Done when |
+|---|---|---|
+| **C1** | Book corpus model — Book, Author, Edition, Passage with page-exact addressing | A book citation names a page a researcher can open |
+| **C2** | **Positions as first-class objects** — `Issue`, `Position`, `HELD_BY` a school or scholar | "What do the four schools say about X" is a query, not a hope |
+| **C3** | Review path for books | A book's provenance and review state are explicit, not assumed |
+
+**C2 is the one worth thinking about early even though it is built last**, because what it needs
+from the data may change what enrichment should extract — and re-enriching is cheap only while the
+corpus is small.
+
+---
+
+## Deliberately not now
+
+Stating these so they are not re-litigated every session, and so an agent does not helpfully build
+one.
+
+| Not now | Why | Revisit when |
+|---|---|---|
+| Web search / "fed" data | The sovereign corpus is not yet usable; adding an unciteable second source first inverts the value | After Phase B |
+| Telegram and mobile clients | The server has no answer to serve them | After B3 |
+| Falsafa corpus | Contested epistemics need `reasoned`-rung handling and the position model | After C2 |
+| Self-healing beyond reconciliation | A5's reconcile is the cheap 80%; the rest needs an eval baseline to detect drift against | After B1 |
+| Multi-region, read replicas, caching layers | No traffic yet. Premature | After launch |
+| Scholar console / review UI in Ilmi | All review stays upstream by design | [[adr-001-read-only-consumer]] |
+
+---
+
+## Sequencing with the operator
+
+Ingestion is **manual and one book at a time**, by instruction. The operator triggers a book from
+their machine; enrichment and embedding run in deployed Ilmi. That makes the book the natural batch
+boundary for enrichment — see [[adr-010-book-scoped-enrichment]].
+
+Order of books is the operator's call. Bukhari first is the sensible default: largest, trilingual,
+and the most human-signed-off of the collections.
