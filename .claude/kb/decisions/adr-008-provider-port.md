@@ -1,7 +1,7 @@
 ---
 title: "ADR-008 — One provider port for chat and embeddings"
 updated: 2026-11-15
-status: accepted — not yet implemented (roadmap A3)
+status: accepted — implemented 2026-11-15
 ---
 
 # ADR-008 — One provider port

@@ -68,13 +68,10 @@ All 93,153 sections are `reviewState: imported`, bulk-loaded 2026-02-01. There i
 tafsir upstream at all. Honest today because the state travels with every section; a problem the
 moment anyone wants to claim one was checked.
 
-### The provider situation is inconsistent
-`models.ts` pins Anthropic ids and config requires `ANTHROPIC_API_KEY` — which the ingest worker
-demands and never uses — while the intended provider is OpenRouter, which nothing reads.
-[[adr-008-provider-port]].
-
-### `claude-opus-5.5` is newer and cheaper than the pinned `claude-opus-5`
-$4/$20 against $5/$25 per million. A free upgrade, not yet taken.
+### `ANTHROPIC_API_KEY` is still a hard boot requirement
+`apps/ingest/src/config.ts` demands it and the worker never uses it. Harmless with a placeholder,
+but it is a required variable that means nothing — remove it when the enrichment worker lands and
+the real key requirement becomes `OPENROUTER_API_KEY`.
 
 ## Low
 

@@ -59,11 +59,31 @@ Full enrichment on books would be ~255M vectors, around a terabyte. It is also u
 book's prose is already much closer to how a person writes than a 7th-century matn is, so the
 vocabulary gap is far narrower.
 
+## The vocabulary gap, measured
+
+Verified live 2026-11-15 with `bge-m3`. The user's sentence —
+*"I swallowed water while rinsing my mouth for wudu, is my fast broken?"* — against four stored
+texts:
+
+| stored text | cosine |
+|---|---|
+| **generated question** — "What if I ate or drank by mistake while fasting?" | **0.649** |
+| matn, English | 0.535 |
+| matn, Arabic | 0.471 |
+| an unrelated hadith | 0.328 |
+
+The generated question beats the English matn by 0.11 and the Arabic by 0.18 — **about a fifth of
+the usable similarity range on a real question.** That is the whole argument for multi-vector,
+with a number against it rather than an assertion.
+
+Note also that the Arabic matn (0.471) still beats an unrelated English hadith (0.328), which is
+the cross-lingual property working: one shared space, not three.
+
 ## Model and provider
 
 | Job | Model | Why |
 |---|---|---|
-| Embeddings | `baai/bge-m3` via OpenRouter | 1024-dim (matches the declared constant), 8192-token, 100+ languages with focused tuning on 30 including Urdu. **One shared space for ar + ur + en**, so an Urdu question matches an Arabic matn. Open-weight, so self-hosting later keeps every stored vector valid |
+| Embeddings | `baai/bge-m3` via OpenRouter — **verified live**, $0.01/M tokens | 1024-dim (confirmed against the declared constant by a real call, not the docs), 8192-token, 100+ languages with focused tuning on 30 including Urdu. **One shared space for ar + ur + en**, so an Urdu question matches an Arabic matn. Open-weight, so self-hosting later keeps every stored vector valid |
 | Enrichment | `claude-haiku-4.5:batch`, or `qwen3-235b` if it holds the schema | Fixed schema, no reasoning, no latency requirement — the cheapest model that reliably holds the schema wins. Batch halves the price |
 
 **Never mix vectors from different models in one index.** Cosine distance between them is

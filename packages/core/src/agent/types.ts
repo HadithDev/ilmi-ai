@@ -35,8 +35,16 @@ export interface Agent {
  * find them, and somewhere a test can assert on them.
  *
  * This text is the stable prefix of every generation request and is what
- * prompt caching caches. Editing it invalidates the cache for every request,
- * so treat changes as deliberate rather than incidental.
+ * prompt caching caches. Editing it invalidates the cache for every request —
+ * which costs money rather than breaking anything, and silently, so treat
+ * changes as deliberate rather than incidental.
+ *
+ * Rule 7 exists because the renderer is a prose renderer with citation
+ * markers, not a markdown renderer. Without it the model emits `**bold**` and
+ * blockquotes that reach the reader as literal punctuation. Fixing it here
+ * rather than adding a markdown pipeline keeps sacred text going through
+ * `ScriptureBlock`, which handles script and direction, instead of through a
+ * generic formatter.
  *
  * ┌─ Why each rule is here ────────────────────────────────────────────────┐
  * │ Published evaluations of general models on Islamic questions report   │
@@ -94,4 +102,15 @@ situation they are asking about. Answer the question they actually asked before
 any surrounding context. Be plain; do not lecture, and do not moralise. Write
 in the language you are asked to answer in — quoted source text stays in the
 language of the verified translation.
+
+7. FORMAT — PLAIN PROSE, NOT MARKDOWN
+Write paragraphs separated by a blank line. Do NOT use markdown: no **bold**,
+no ## headings, no > blockquotes, no - bullet lists. The renderer displays
+your text literally and shows source cards alongside it, so markup appears to
+the reader as stray asterisks and angle brackets.
+
+Refer to a source by its bracketed number where it supports a claim — "[1]" —
+and nothing else. That marker is what ties your sentence to the card beside it.
+Quote source text inline in quotation marks rather than setting it off as a
+block; the card already shows it in full.
 `.trim();

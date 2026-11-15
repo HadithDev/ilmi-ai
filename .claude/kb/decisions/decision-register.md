@@ -17,7 +17,7 @@ advocacy, not a decision record.
 | [[adr-005-epistemic-typing]] | Two axes — epistemic rung × provenance tier — on every node and edge | Simplicity · in-place promotion of good fed data · some genuinely useful answers | accepted |
 | [[adr-006-source-registry]] | A registry of sources, not `z.literal("hadith-translation")` | A compile-time single-publisher guarantee · a breaking change at the boundary | **implemented** |
 | [[adr-007-citation-union]] | `Citation` becomes a union over hadith · verse · tafsir · passage, and carries `gradeAssessed` | A single flat shape · churn in six UI files | **implemented** |
-| [[adr-008-provider-port]] | One provider port for chat and embeddings, with `LLM_PROVIDER` | Directness · provider-specific features · a single known-good path | accepted · **not built** (A3) |
+| [[adr-008-provider-port]] | One provider port for chat and embeddings, with `LLM_PROVIDER` | Directness · provider-specific features · a single known-good path | **implemented** |
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size | Uniformity · recall on books · a simpler worker | accepted · **not built** (A4) |
 | [[adr-010-book-scoped-enrichment]] | Enrichment is book-scoped, triggered by `book.sync_completed` | Freshness for a trickle · producer simplicity · statelessness | accepted · **not built** (A5) |
 
