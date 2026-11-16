@@ -24,6 +24,18 @@ export interface LlmRequest {
   messages: Anthropic.MessageParam[];
   /** Overrides the job default. Ignored for models that reject the parameter. */
   effort?: Effort;
+  /**
+   * Force the response into a shape.
+   *
+   * Without this the model free-forms JSON and gets it partly right — which is
+   * worse than getting it wrong, because a half-filled object validates for
+   * the fields it did supply and fails only on the rest. Observed: three
+   * enrichment calls, three different subsets of the schema missing.
+   *
+   * Derived from the zod schema rather than hand-written, so what we ask for
+   * and what we accept cannot drift.
+   */
+  responseSchema?: { name: string; schema: Record<string, unknown> };
 }
 
 export interface LlmClient {

@@ -5,9 +5,30 @@ updated: 2026-11-15
 
 # Enrichment and embeddings
 
-> **Status: specified, not built.** `packages/contracts/src/enrichment.ts` defines the full output
-> schema. There is no enrichment worker, no embedding provider, and **zero `Embedding` nodes**.
-> Phase A4 in [[roadmap]].
+> **Status: built and exercised** (2026-11-17). `apps/enrich` enriches, embeds and writes.
+> Measured: **29 vectors per narration**, all four kinds indexed.
+
+## Verified end to end
+
+A real question carrying none of the narration's vocabulary — *"we just had a baby boy
+alhamdulillah, is there anything we are supposed to do for him?"*, against narrations about
+*'aqiqah* — retrieved the right one first from **every** index:
+
+| index | top score |
+|---|---|
+| **question** | **0.8868** |
+| scenario | 0.8496 |
+| summary | 0.8019 |
+| matn | 0.7619 |
+
+The generated question beats the matn by **0.125**. Note what the questions look like for one
+narration: *"What should we do when a boy is born?"* · *"Is there something we should offer when a
+newborn baby boy arrives?"* · *"How do we welcome a newborn son Islamically?"* — the last one is a
+person who does not know the word *'aqiqah* and still lands on it. That is the gap closing.
+
+⚠️ **Each vector kind needs its OWN LABEL**, not just its own index name. Four indexes declared
+`FOR (e:Embedding) ON (e.vector)` silently collapse to one — Neo4j permits a single index per
+label-and-property pair and skips the rest without error. See [[knowledge-graph]].
 
 ## The problem it exists to solve
 

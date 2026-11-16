@@ -1,7 +1,7 @@
 ---
 title: "ADR-009 — Enrichment depth scales inversely with corpus size"
 updated: 2026-11-15
-status: accepted — not yet implemented (roadmap A4)
+status: accepted — implemented 2026-11-17
 ---
 
 # ADR-009 — Enrichment depth per corpus

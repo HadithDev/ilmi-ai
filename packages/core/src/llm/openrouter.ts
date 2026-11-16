@@ -39,8 +39,21 @@ const OPENROUTER_IDS: Record<ModelId, string> = {
   [MODELS.HAIKU_4_5]: "anthropic/claude-haiku-4.5",
 };
 
-/** Jobs with no latency requirement, where the batch tier halves the price. */
-const BATCHABLE: ReadonlySet<Job> = new Set<Job>(["enrichment"]);
+/**
+ * Jobs that could use the batch tier — currently none, and that is a finding
+ * rather than an omission.
+ *
+ * `:batch` halves the price and enrichment has no latency requirement, so it
+ * looked like free money. It is not reachable this way: OpenRouter refuses it
+ * outright with "anthropic/claude-haiku-4.5:batch cannot be used with the
+ * chat/completions endpoint". The batch tier is a SEPARATE asynchronous API
+ * with its own submit-and-poll shape, not a model-id suffix.
+ *
+ * Worth revisiting for a corpus-wide pass, where halving the largest model
+ * cost in the system is worth building a second code path for. Not worth it
+ * for a run of fifty.
+ */
+const BATCHABLE: ReadonlySet<Job> = new Set<Job>();
 
 interface ChatResponse {
   choices?: { message?: { content?: string }; delta?: { content?: string } }[];
@@ -64,9 +77,8 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
 
   function modelFor(job: Job): string {
     const id = OPENROUTER_IDS[JOB_CONFIG[job].model];
-    // `:batch` trades latency for half price. Only on jobs nobody waits for —
-    // enrichment is hundreds of thousands of offline calls, and the whole
-    // corpus pass is the single largest model cost in the system.
+    // Empty today — see BATCHABLE above. Kept as a seam so adding the real
+    // batch API later is a change in one place.
     return BATCHABLE.has(job) ? `${id}:batch` : id;
   }
 
@@ -106,6 +118,21 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       // that understand it and ignores it elsewhere, so an unsupported value
       // is not a 400 the way it is against the vendor directly.
       ...(effort ? { reasoning: { effort } } : {}),
+      // `strict` makes the provider enforce the shape rather than suggest it.
+      // Verified working against anthropic/claude-haiku-4.5 through
+      // OpenRouter's OpenAI-compatible endpoint.
+      ...(req.responseSchema
+        ? {
+            response_format: {
+              type: "json_schema",
+              json_schema: {
+                name: req.responseSchema.name,
+                strict: true,
+                schema: req.responseSchema.schema,
+              },
+            },
+          }
+        : {}),
     };
   }
 

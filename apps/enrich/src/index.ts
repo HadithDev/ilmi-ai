@@ -1,0 +1,195 @@
+/**
+ * Enrichment worker entrypoint.
+ *
+ * Generates the questions, scenarios and summaries that close the vocabulary
+ * gap, embeds them, and writes the vectors. Offline, restartable, and safe to
+ * run twice — the version marker on each narration is the resume point.
+ *
+ * ┌─ Why this is its own app ──────────────────────────────────────────────┐
+ * │ Its resource profile is nothing like the ingest worker's: LLM-bound,   │
+ * │ slow, batchable, and it spends money per item. Ingest is database-     │
+ * │ bound, fast, and free. Sharing a process would mean one set of         │
+ * │ concurrency and retry settings serving two workloads that want         │
+ * │ opposite ones.                                                        │
+ * └────────────────────────────────────────────────────────────────────────┘
+ *
+ * Book-scoped by intent: `ENRICH_COLLECTION` narrows a run to one collection,
+ * which is how the corpus is ingested. See adr-010.
+ */
+
+import {
+  applySchema,
+  clearEmbeddings,
+  createGraphClient,
+  createModelClient,
+  createOpenRouterEmbeddings,
+  enrichHadith,
+  ENRICHMENT_VERSION,
+  hadithNeedingEnrichment,
+  recordEnrichment,
+  writeEmbeddings,
+  type EmbeddedUnit,
+} from "@ilmi/core";
+import { loadEnv } from "./config.ts";
+
+const env = loadEnv();
+
+const log = (level: "info" | "warn" | "error", message: string, fields: object = {}) =>
+  console[level === "error" ? "error" : "log"](
+    JSON.stringify({ level, message, ...fields, worker: "enrich" }),
+  );
+
+const graph = createGraphClient({
+  uri: env.NEO4J_URI,
+  user: env.NEO4J_USER,
+  password: env.NEO4J_PASSWORD,
+});
+
+const llm = createModelClient({
+  provider: env.LLM_PROVIDER,
+  openrouterApiKey: env.OPENROUTER_API_KEY,
+  anthropicApiKey: env.ANTHROPIC_API_KEY,
+  appName: "Ilmi AI",
+});
+
+const embedder = createOpenRouterEmbeddings({
+  apiKey: env.OPENROUTER_API_KEY!,
+  model: env.EMBEDDING_MODEL,
+});
+
+await graph.ping();
+await applySchema(graph);
+
+log("info", "enrichment worker started", {
+  version: ENRICHMENT_VERSION,
+  model: env.EMBEDDING_MODEL,
+  dimensions: embedder.dimensions,
+  collection: env.ENRICH_COLLECTION ?? "all",
+  concurrency: env.ENRICH_CONCURRENCY,
+  limit: env.ENRICH_LIMIT ?? "none",
+});
+
+/** How many narrations are fetched per round. */
+const PAGE = 50;
+
+let enriched = 0;
+let failed = 0;
+let vectors = 0;
+const failures = new Map<string, number>();
+
+/**
+ * Narrations attempted in this run, successfully or not.
+ *
+ * The loop selects by "has no enrichment at this version", and a FAILED
+ * narration still has none — so without this it is re-selected on the next
+ * page and the worker spins forever on the same rows. That is exactly what
+ * happened the first time this ran: an invalid model id made every call fail,
+ * and the run never terminated because nothing was ever marked done.
+ *
+ * A failure is a thing to report and move past, not to retry inside the same
+ * run. The next run picks it up, by which time the cause may be fixed.
+ */
+const attempted = new Set<string>();
+
+/**
+ * Enrich one narration end to end.
+ *
+ * Order matters on failure. The vectors are written BEFORE the version marker,
+ * so a crash between them leaves a narration that is re-selected and redone —
+ * wasteful but correct. The reverse order would leave one marked done with no
+ * vectors, which is silent and unrecoverable without a version bump.
+ */
+async function one(row: Awaited<ReturnType<typeof hadithNeedingEnrichment>>[number]): Promise<void> {
+  const matn = Object.fromEntries(
+    Object.entries(row.matn).filter(([, v]) => typeof v === "string" && v.trim()),
+  ) as Record<string, string>;
+
+  const result = await enrichHadith(llm, {
+    hadithId: row.hadithId,
+    reference: row.reference,
+    collection: row.collection,
+    ...(row.chapterName ? { chapterName: row.chapterName } : {}),
+    matn,
+  });
+
+  // A re-derivation must not leave the previous version's vectors in place: a
+  // stale generated question is still a perfectly good match and would keep
+  // being returned alongside the new ones.
+  await clearEmbeddings(graph, row.hadithId);
+
+  const texts = result.units.map((u) => u.text);
+  const vecs = await embedder.embed(texts, { role: "document" });
+
+  const embedded: EmbeddedUnit[] = result.units.map((unit, i) => ({
+    ...unit,
+    vector: vecs[i]!,
+    model: embedder.model,
+    enrichmentVersion: result.stored.enrichmentVersion,
+  }));
+
+  const written = await writeEmbeddings(graph, embedded);
+  await recordEnrichment(graph, row.hadithId, result.stored);
+
+  vectors += written.written;
+  enriched += 1;
+
+  if (written.held > 0) {
+    log("warn", "some vectors were held", { hadithId: row.hadithId, held: written.held });
+  }
+}
+
+try {
+  for (;;) {
+    const remaining = env.ENRICH_LIMIT ? env.ENRICH_LIMIT - enriched : PAGE;
+    if (remaining <= 0) break;
+
+    const rows = await hadithNeedingEnrichment(graph, {
+      ...(env.ENRICH_COLLECTION ? { collection: env.ENRICH_COLLECTION } : {}),
+      version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
+      limit: Math.min(PAGE, remaining),
+    });
+    if (rows.length === 0) break;
+
+    // Every row already tried this run means the remainder are all failing,
+    // and another page would be the same page. Stop rather than spin.
+    const fresh = rows.filter((r) => !attempted.has(r.hadithId));
+    if (fresh.length === 0) {
+      log("warn", "stopping: every remaining narration already failed this run", {
+        enriched,
+        failed,
+      });
+      break;
+    }
+
+    // Bounded concurrency over the page. A failure takes its own narration
+    // down and nothing else — the version marker means it is simply re-selected
+    // next run, so there is no partial state to unwind.
+    for (let i = 0; i < fresh.length; i += env.ENRICH_CONCURRENCY) {
+      const slice = fresh.slice(i, i + env.ENRICH_CONCURRENCY);
+      for (const row of slice) attempted.add(row.hadithId);
+      const results = await Promise.allSettled(slice.map(one));
+      for (const [j, r] of results.entries()) {
+        if (r.status === "rejected") {
+          failed += 1;
+          const reason = String(r.reason?.message ?? r.reason).split(/[:(]/)[0]!.trim();
+          failures.set(reason, (failures.get(reason) ?? 0) + 1);
+          log("error", "enrichment failed", {
+            hadithId: slice[j]!.hadithId,
+            error: String(r.reason?.message ?? r.reason).slice(0, 200),
+          });
+        }
+      }
+      log("info", "progress", { enriched, failed, vectors });
+    }
+  }
+
+  log("info", "run complete", {
+    enriched,
+    failed,
+    vectors,
+    vectorsPerHadith: enriched > 0 ? Math.round(vectors / enriched) : 0,
+    failureReasons: Object.fromEntries(failures),
+  });
+} finally {
+  await graph.close();
+}

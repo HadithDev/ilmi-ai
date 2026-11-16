@@ -21,7 +21,8 @@
     "drizzle-orm": "^0.45.2",
     "neo4j-driver": "^5.27.0",
     "postgres": "^3.4.9",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.10"

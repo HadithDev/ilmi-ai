@@ -29,10 +29,6 @@ visibly in their own wording. For fiqh across four madhahib, mostly they will no
 
 ## High
 
-### No embeddings exist
-Zero `Embedding` nodes, no writer, no provider. Semantic retrieval is absent, not degraded.
-Phase A4.
-
 ### No answer path
 `POST /v1/ask` returns 501. Retriever and agent both throw by construction. Phase B2–B3.
 
@@ -57,6 +53,45 @@ image, or it switches on a code path that is not there.
 `git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
 
 ## Medium
+
+### A declared secret must exist even when the code treats it as optional
+`apps/server/src/config/env.ts:56` has `TELEGRAM_BOT_TOKEN: z.string().optional()`, so the
+application runs happily without it. But while `infra/ecs/ilmi-server.json` *declared* it in
+`secrets`, ECS resolved it before starting the container, and a key absent from
+`ilmi/backend/secrets` failed the task with `ResourceInitializationError` — the application never
+ran at all, so its tolerance was irrelevant. Removed from the task definition 2026-11-15.
+**The general rule, which will bite again:** optional in Zod and optional in a task definition are
+different things. Adding an optional config key means adding it to the schema *or* the task
+definition, never both unless the key will always exist.
+
+### No way to reach the container instance
+There is no SSH key for `hadith-ecs-node` usable from here and SSM Session Manager was never set
+up — the instance profile carries no `AmazonSSMManagedInstanceCore`, so `aws ssm start-session`
+cannot attach. Anything requiring a shell on the host is therefore blocked: host sysctls (see
+[[#Redis runs with host memory overcommit disabled]]), inspecting the host-path volumes under
+`/var/lib/ilmi/`, and `redis-cli`/`cypher-shell` against a running datastore.
+Workarounds in use: CloudWatch logs for anything a container prints, and container `healthCheck`
+commands for anything that needs to run *inside* a container (this is how Redis was verified to
+accept connections at all). ECS Exec would be the proper fix and needs `ssmmessages:*` on the
+**task** role — `ilmi-redis` and `ilmi-neo4j` currently have no task role.
+
+### Redis runs with host memory overcommit disabled
+`ilmi-redis` logs `WARNING Memory overcommit must be enabled!` on every start. `vm.overcommit_memory`
+is not set on the ECS node, so a `fork()` for an AOF rewrite can fail under memory pressure even
+when memory is nominally available. Mitigated rather than fixed: `maxmemory` is 384mb inside a
+1024 MiB container, so a worst-case copy-on-write fork still fits, and the node has ~21 GiB free.
+The real fix is `sysctl vm.overcommit_memory=1` on the host — which needs SSM or SSH, and
+[[#No way to reach the container instance]] applies.
+
+### Datastore ports are unreachable across nodes
+`neo4j.ilmi.internal:7687` and `redis.ilmi.internal:6379` work today only because every task runs
+on the same single EC2 instance. The node's security group (`sg-07bfa9b7dc305e18a`) admits **only**
+TCP 32768-65535 from the ALB's security group — it has no self-referencing rule — so a server task
+placed on a second node could not reach a datastore on the first. `infra/aws/sync-discovery.sh`
+would still publish a correct address, so it resolves and then times out, which reads as the
+datastore being down rather than as a firewall.
+Both host-path volumes have the same single-node assumption: data does not follow a task to another
+instance. Fix both before adding a node — see `infra/ecs/README.md`.
 
 ### No isnad chains
 0 of 12,367 narrations have one. 2,875 narrators and 34,153 links are already scraped for Nasai and
@@ -94,6 +129,10 @@ something returns empty rather than erroring.
 | `applySchema` could never repair that | `CREATE … IF NOT EXISTS` is what makes a boot-time schema idempotent, and what makes it incapable of correcting an existing wrong index. Now detects drift and drops first |
 | One replay discarded a whole chunk | Postgres **aborts** a transaction on a constraint violation; catching the exception in JavaScript does not un-abort it. Now `ON CONFLICT DO NOTHING` |
 | A hard-coded `grade: "sahih"` in the UI | `MessageTurn` spread a literal onto every card regardless of what the citation said. The contract now makes that unexpressible — `gradeAssessed` is required and the card qualifies it |
+| Three of four vector indexes were silently missing | All four were declared `FOR (e:Embedding) ON (e.vector)` with different names. Neo4j permits ONE index per label-and-property pair, so the first was created and the rest skipped without error — `IF NOT EXISTS` found an equivalent index. Three kinds had no index and would have returned nothing. Each kind now carries its own label |
+| The enrichment worker looped forever on a persistent failure | It selects by "has no enrichment at this version", and a FAILED narration still has none — so the same rows were re-selected every page. An invalid model id made every call fail and the run never terminated. It now tracks what it has attempted in-run |
+| `:batch` on a model id looked like free money | Halves the price and enrichment has no latency requirement — but OpenRouter refuses it outright: the batch tier is a separate asynchronous API, not an id suffix. Worth building for a corpus-wide pass; not for a run of fifty |
+| Structured output was documented but never wired | The contract said the schema "is handed to the model as its structured-output schema". Nothing passed it, so the model free-formed JSON and got it partly right — which is worse than wrong, because a half-filled object validates for the fields it did supply. Now derived from the zod schema via `zod-to-json-schema` and sent as `response_format` with `strict: true` |
 | A renamed field silently became version 0 | `payloadVersion` → `sentVersion`; the missing field defaulted to 0, so every freshly-synced row was then classified *stale*. Now throws — `0` is a legitimate version and absence cannot be folded into it with `\|\|` |
 
 ## Related
