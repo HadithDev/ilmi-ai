@@ -46,8 +46,13 @@ Verified 2026-11-17: 20 commits are on `origin/main`, and `ilmi-server` in ECR h
 The fix is one `StringLike` entry, applied with IAM write access:
 
 ```
-"repo:HadithDev/ilmi-ai:*"
+AWS_PROFILE=admin ./infra/aws/fix-oidc-trust.sh
 ```
+
+`infra/aws/oidc-trust-policy.json` is the whole document, version-controlled because the role is
+**shared with both Hadith Translation repositories** — replacing it from memory would silently stop
+trusting them, and that breaks their next deploy rather than this one. The script refuses to shrink
+the trusted list for exactly that reason.
 
 The failure reads as a GitHub problem rather than an AWS one — the step's error says the role
 cannot be assumed, not that the repository is untrusted — so check the trust policy before
