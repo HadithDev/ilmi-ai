@@ -42,6 +42,15 @@ const EnvSchema = z.object({
   ENRICH_COLLECTION: z.string().min(1).optional(),
 
   /**
+   * Scope to kitabs whose name contains this, case-insensitively.
+   *
+   * So a run can cover one topic — "Fasting", "Menstruation" — rather than
+   * whichever narrations happen to sort first by id. Useful for getting a
+   * demonstrable slice before paying for a whole collection.
+   */
+  ENRICH_CHAPTER: z.string().min(1).optional(),
+
+  /**
    * Re-enrich narrations already done at the current version.
    *
    * Off by default. A version bump is the normal way to re-derive — this is

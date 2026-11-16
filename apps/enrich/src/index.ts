@@ -65,6 +65,7 @@ log("info", "enrichment worker started", {
   model: env.EMBEDDING_MODEL,
   dimensions: embedder.dimensions,
   collection: env.ENRICH_COLLECTION ?? "all",
+  chapter: env.ENRICH_CHAPTER ?? "all",
   concurrency: env.ENRICH_CONCURRENCY,
   limit: env.ENRICH_LIMIT ?? "none",
 });
@@ -145,6 +146,7 @@ try {
 
     const rows = await hadithNeedingEnrichment(graph, {
       ...(env.ENRICH_COLLECTION ? { collection: env.ENRICH_COLLECTION } : {}),
+      ...(env.ENRICH_CHAPTER ? { chapterMatch: env.ENRICH_CHAPTER } : {}),
       version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
       limit: Math.min(PAGE, remaining),
     });
