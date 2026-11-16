@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-11-15
+updated: 2026-11-17
 ---
 
 # Known issues
@@ -35,9 +35,41 @@ So Phase B's baseline is a perfect score by construction — the worst possible 
 metric meant to catch regressions. ~10-line fix: refuse or exclude an entry with no expectations
 rather than scoring it.
 
+### CI cannot authenticate, so no image has ever been built
+**This is the single blocker on everything deployed.** `githubActionsDeployRole`'s OIDC trust
+policy lists only `repo:HadithDev/hadith_translation_backend:*` and
+`repo:HadithDev/hadith_translation_frontend:*`. `repo:HadithDev/ilmi-ai:*` is absent, so
+`aws-actions/configure-aws-credentials` fails on the first step of `.github/workflows/deploy.yml`
+and the build job never reaches `docker build`.
+
+Verified 2026-11-17: 20 commits are on `origin/main`, and `ilmi-server` in ECR holds **0 images**.
+The fix is one `StringLike` entry, applied with IAM write access:
+
+```
+"repo:HadithDev/ilmi-ai:*"
+```
+
+The failure reads as a GitHub problem rather than an AWS one — the step's error says the role
+cannot be assumed, not that the repository is untrusted — so check the trust policy before
+debugging the workflow.
+
 ### Nothing is deployed
-No `ilmi-server` ECR repository, no `ilmiTaskRole`, no registered task definition, no service.
-CloudWatch confirms the queue has never carried a message. Phase A7.
+The four task definitions `ilmi-server`, `ilmi-ingest`, `ilmi-migrate` and `ilmi-enrich` are
+registered at revision 1 and request the right secrets, and the `ilmi-server` ECR repository
+exists. Still missing: the image itself (above), `ilmi-neo4j` scaled 0 → 1, the `ilmi-server` and
+`ilmi-ingest` services, and an ALB target group plus listener rule. CloudWatch confirms the queue
+has never carried a message. Phase A7, steps in [[../../infra/aws/HANDOFF]].
+
+Revision 1 of each family carries the image tag `:main`, which does not exist yet. A deploy
+overwrites it with an immutable SHA tag; a service created *before* the first successful CI run
+would sit in a pull-image backoff.
+
+### The six secrets are unverified
+`ilmi/backend/secrets` was last written 2026-11-15T23:33 and holds two versions. Whether all six
+keys are present is unknown from a read-only identity — `claude-migration-deny` explicitly denies
+`secretsmanager:GetSecretValue`, deliberately. Run `infra/aws/check-secrets.sh` with an admin
+profile; it prints names and lengths only, never values, and also catches `NEO4J_AUTH` set to a
+bare password and `NEO4J_AUTH`/`NEO4J_PASSWORD` disagreeing with each other.
 
 ### `PUBLICATION_ILMI_QUEUE_URL` is unset
 Set in no task definition, so `destinations.js` resolves the ilmi destination `enabled: false` and
