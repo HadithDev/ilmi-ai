@@ -17,9 +17,16 @@ env:
   AWS_REGION: us-east-2
   CLUSTER: hadith-cluster
   ECR_REPO: 307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server
-  # Ilmi runs on its own small node while it is pre-production. Folding it into
-  # the shared pool at launch is a one-line change here.
-  CAPACITY_PROVIDER: ilmi-ec2-cp
+  # Ilmi shares the Hadith Translation node pool. The original plan was a
+  # separate `ilmi-ec2-cp` on its own small node; that was dropped when the
+  # cluster was scaled down to a single c7g.4xlarge, and `ilmi-ec2-cp` does not
+  # exist. `ilmi-neo4j` already runs on this provider.
+  #
+  # ⚠️ A non-existent capacity provider fails `run-task` with
+  # InvalidParameterException naming only the strategy, not the provider, so it
+  # reads like a malformed request rather than a missing resource. Check
+  # `aws ecs describe-capacity-providers` before changing this.
+  CAPACITY_PROVIDER: hadith-ec2-cp
 
 permissions:
   # Required for OIDC. Without it the credentials step fails immediately with
@@ -83,7 +90,7 @@ jobs:
           IMAGE: ${{ needs.build.outputs.image }}
         run: |
           set -euo pipefail
-          for family in ilmi-server ilmi-ingest ilmi-migrate; do
+          for family in ilmi-server ilmi-ingest ilmi-migrate ilmi-enrich; do
             echo "::group::$family"
             # Read the live definition rather than the checked-in JSON, so
             # manual changes made in the console are preserved instead of

@@ -27,6 +27,7 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY apps/server/package.json        apps/server/
 COPY apps/ingest/package.json        apps/ingest/
+COPY apps/enrich/package.json        apps/enrich/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json      packages/core/
 RUN bun install --frozen-lockfile
@@ -38,6 +39,7 @@ COPY . .
 # matters on every deploy and scale-out.
 RUN bun build apps/server/src/index.ts            --target=bun --outfile=dist/server.js \
  && bun build apps/ingest/src/index.ts            --target=bun --outfile=dist/ingest.js \
+ && bun build apps/enrich/src/index.ts            --target=bun --outfile=dist/enrich.js \
  && bun build packages/core/src/db/migrate.ts     --target=bun --outfile=dist/migrate.js
 
 

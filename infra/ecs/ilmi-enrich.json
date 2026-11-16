@@ -1,0 +1,71 @@
+{
+  "family": "ilmi-enrich",
+  "requiresCompatibilities": [
+    "EC2"
+  ],
+  "networkMode": "bridge",
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::307299358414:role/ilmiTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "enrich",
+      "image": "307299358414.dkr.ecr.us-east-2.amazonaws.com/ilmi-server:main",
+      "essential": true,
+      "cpu": 256,
+      "memoryReservation": 512,
+      "memory": 1024,
+      "command": [
+        "bun",
+        "run",
+        "dist/enrich.js"
+      ],
+      "environment": [
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "NEO4J_URI",
+          "value": "bolt://neo4j.ilmi.internal:7687"
+        },
+        {
+          "name": "NEO4J_USER",
+          "value": "neo4j"
+        },
+        {
+          "name": "LLM_PROVIDER",
+          "value": "openrouter"
+        },
+        {
+          "name": "EMBEDDING_MODEL",
+          "value": "baai/bge-m3"
+        },
+        {
+          "name": "ENRICH_CONCURRENCY",
+          "value": "6"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "NEO4J_PASSWORD",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:NEO4J_PASSWORD::"
+        },
+        {
+          "name": "OPENROUTER_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:OPENROUTER_API_KEY::"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-enrich",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "enrich",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ],
+  "cpu": "256",
+  "memory": "1024"
+}

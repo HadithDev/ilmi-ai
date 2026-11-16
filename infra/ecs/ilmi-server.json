@@ -1,6 +1,8 @@
 {
   "family": "ilmi-server",
-  "requiresCompatibilities": ["EC2"],
+  "requiresCompatibilities": [
+    "EC2"
+  ],
   "networkMode": "bridge",
   "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
   "taskRoleArn": "arn:aws:iam::307299358414:role/ilmiTaskRole",
@@ -12,7 +14,11 @@
       "cpu": 256,
       "memoryReservation": 512,
       "memory": 1024,
-      "command": ["bun", "run", "dist/server.js"],
+      "command": [
+        "bun",
+        "run",
+        "dist/server.js"
+      ],
       "portMappings": [
         {
           "containerPort": 3000,
@@ -21,13 +27,42 @@
         }
       ],
       "environment": [
-        { "name": "NODE_ENV", "value": "production" },
-        { "name": "PORT", "value": "3000" },
-        { "name": "LOG_LEVEL", "value": "info" },
-        { "name": "NEO4J_URI", "value": "bolt://neo4j.ilmi.internal:7687" },
-        { "name": "NEO4J_USER", "value": "neo4j" },
-        { "name": "REDIS_HOST", "value": "redis.ilmi.internal" },
-        { "name": "REDIS_PORT", "value": "6379" }
+        {
+          "name": "NODE_ENV",
+          "value": "production"
+        },
+        {
+          "name": "PORT",
+          "value": "3000"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "value": "info"
+        },
+        {
+          "name": "NEO4J_URI",
+          "value": "bolt://neo4j.ilmi.internal:7687"
+        },
+        {
+          "name": "NEO4J_USER",
+          "value": "neo4j"
+        },
+        {
+          "name": "REDIS_HOST",
+          "value": "redis.ilmi.internal"
+        },
+        {
+          "name": "REDIS_PORT",
+          "value": "6379"
+        },
+        {
+          "name": "LLM_PROVIDER",
+          "value": "openrouter"
+        },
+        {
+          "name": "EMBEDDING_MODEL",
+          "value": "baai/bge-m3"
+        }
       ],
       "secrets": [
         {
@@ -43,8 +78,12 @@
           "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:DATABASE_URL::"
         },
         {
-          "name": "TELEGRAM_BOT_TOKEN",
-          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:TELEGRAM_BOT_TOKEN::"
+          "name": "SESSION_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:SESSION_SECRET::"
+        },
+        {
+          "name": "OPENROUTER_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:OPENROUTER_API_KEY::"
         }
       ],
       "logConfiguration": {
