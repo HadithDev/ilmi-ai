@@ -14,7 +14,7 @@ import {
   createDb,
   createFixtureAgent,
   createGraphClient,
-  createLlmClient,
+  createModelClient,
   createRetriever,
   type Agent,
   type Database,
@@ -42,7 +42,17 @@ export function createContainer(env: Env): Container {
     password: env.NEO4J_PASSWORD,
   });
 
-  const llm = createLlmClient(env.ANTHROPIC_API_KEY);
+  // Through the provider port, not a hard-wired vendor client. The port was
+  // written and tested before this line was changed, which meant
+  // OPENROUTER_API_KEY sat in the secret read by nothing — the kind of gap a
+  // passing unit test does not catch, because the adapter worked fine in
+  // isolation and simply had no caller.
+  const llm = createModelClient({
+    provider: env.LLM_PROVIDER,
+    openrouterApiKey: env.OPENROUTER_API_KEY,
+    anthropicApiKey: env.ANTHROPIC_API_KEY,
+    appName: "Ilmi AI",
+  });
 
   const retriever = createRetriever({
     graph,

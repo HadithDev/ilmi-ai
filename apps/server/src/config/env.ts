@@ -27,6 +27,21 @@ const EnvSchema = z.object({
   NEO4J_PASSWORD: z.string().min(1),
 
   // ── Models ───────────────────────────────────────────────────────────────
+  /**
+   * Which provider serves model calls. See `core/llm/provider.ts`.
+   *
+   * Defaults to OpenRouter: it serves chat AND embeddings on one credential,
+   * which is the whole reason it was chosen, and it is the key that actually
+   * exists in this account.
+   */
+  LLM_PROVIDER: z.enum(["openrouter", "anthropic"]).default("openrouter"),
+  OPENROUTER_API_KEY: z.string().min(1).optional(),
+  /**
+   * Required even when unused, because `container.ts` used to construct an
+   * Anthropic client eagerly and a missing key failed at the first question
+   * rather than at boot. Keep it until the Anthropic path is removed; a
+   * placeholder satisfies it.
+   */
   ANTHROPIC_API_KEY: z.string().min(1),
 
   // ── Postgres (conversations, feedback — not hadith data) ─────────────────
@@ -58,6 +73,24 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/**
+ * The selected provider must have a key.
+ *
+ * Checked here rather than at the call site because a model client that
+ * constructs happily and throws on a user's first question is far harder to
+ * diagnose than a deployment that refuses to start. This was a real gap: the
+ * provider port was written and tested and nothing used it, so
+ * `OPENROUTER_API_KEY` was present in the secret and read by nothing.
+ */
+function assertProviderKey(env: { LLM_PROVIDER: string; OPENROUTER_API_KEY?: string | undefined; ANTHROPIC_API_KEY: string }): void {
+  if (env.LLM_PROVIDER === "openrouter" && !env.OPENROUTER_API_KEY) {
+    throw new ConfigError(
+      "LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY. Set it, or set " +
+        "LLM_PROVIDER=anthropic to use the direct path.",
+    );
+  }
+}
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.safeParse(source);
 
@@ -78,6 +111,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.NODE_ENV === "production" && env.ILMI_FIXTURE_AGENT) {
     throw new ConfigError("ILMI_FIXTURE_AGENT cannot be enabled in production");
   }
+
+  assertProviderKey(env);
 
   return env;
 }
