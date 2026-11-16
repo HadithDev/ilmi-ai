@@ -41,6 +41,19 @@ const STAGE_ORDER: Stage[] = ["quran", "hadith", "tafsir", "links"];
 
 interface Options {
   dryRun: boolean;
+  /**
+   * Publish to SQS instead of applying directly.
+   *
+   * The direct path exists to seed a graph fast. This one exercises the real
+   * delivery route — envelope, broker, long poll, validation, batched write —
+   * which is the only way to find a mismatch between what a producer sends and
+   * what the consumer expects. A dry run proves the contract agrees; this
+   * proves the pipe does.
+   *
+   * Also how a deployed environment is seeded: the graph is on a private
+   * subnet, so pushing events at the queue is the available route.
+   */
+  publishTo?: string | undefined;
   stages: Stage[];
   book?: string;
   edition?: string;
@@ -66,8 +79,10 @@ function parseArgs(argv: string[]): Options {
   const limit = flag("limit");
   const book = flag("book");
   const edition = flag("edition");
+  const publishTo = flag("publish-to");
   return {
     dryRun: argv.includes("--dry-run"),
+    ...(publishTo !== undefined ? { publishTo } : {}),
     // Re-sorted into dependency order even when the caller lists them
     // otherwise, because "--only links,quran" should still work.
     stages: STAGE_ORDER.filter((s) => stages.includes(s)),
@@ -127,9 +142,54 @@ if (!upstreamUrl) {
 
 const sql = connectUpstream({ url: upstreamUrl });
 
+/**
+ * The publisher, when `--publish-to` is given.
+ *
+ * Batched at ten, the SQS hard limit for SendMessageBatch. The body is the
+ * bare event — exactly what upstream's relay sends — so the consumer cannot
+ * tell this apart from the production producer, which is the point.
+ */
+const publisher = options.publishTo
+  ? await (async () => {
+      const { SQSClient, SendMessageBatchCommand } = await import("@aws-sdk/client-sqs");
+      const client = new SQSClient({
+        region: process.env.AWS_REGION ?? "us-east-2",
+        // Overridden only to reach LocalStack.
+        ...(process.env.SQS_ENDPOINT ? { endpoint: process.env.SQS_ENDPOINT } : {}),
+      });
+      let sent = 0;
+      let batch: { Id: string; MessageBody: string }[] = [];
+
+      const flush = async () => {
+        if (batch.length === 0) return;
+        const out = await client.send(
+          new SendMessageBatchCommand({ QueueUrl: options.publishTo!, Entries: batch }),
+        );
+        if (out.Failed?.length) {
+          throw new Error(
+            `SQS rejected ${out.Failed.length} message(s): ${out.Failed[0]?.Message ?? "?"}`,
+          );
+        }
+        sent += out.Successful?.length ?? 0;
+        batch = [];
+      };
+
+      return {
+        async push(event: unknown) {
+          batch.push({ Id: String(batch.length), MessageBody: JSON.stringify(event) });
+          if (batch.length === 10) await flush();
+        },
+        async done() {
+          await flush();
+          return sent;
+        },
+      };
+    })()
+  : null;
+
 // The graph is only opened for a real run. A dry run should be possible with
 // no Neo4j at all — it is the check someone runs before provisioning one.
-const graph = options.dryRun
+const graph = options.dryRun || options.publishTo
   ? null
   : createGraphClient({
       uri: process.env.NEO4J_URI ?? "bolt://localhost:7687",
@@ -154,6 +214,11 @@ async function main(): Promise<void> {
   }
 
   const apply = async (event: unknown, tally: Tally): Promise<void> => {
+    if (publisher) {
+      await publisher.push(event);
+      tally.dispatched += 1;
+      return;
+    }
     if (!graph) return;
     await handleEvent({ graph, log }, event);
     tally.dispatched += 1;
@@ -234,6 +299,10 @@ async function main(): Promise<void> {
 
 try {
   await main();
+  if (publisher) {
+    const sent = await publisher.done();
+    console.log(`\npublished ${sent} message(s) to the queue`);
+  }
 } finally {
   await sql.end({ timeout: 5 });
   if (graph) await graph.close();

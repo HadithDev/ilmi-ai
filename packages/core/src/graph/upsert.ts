@@ -60,7 +60,18 @@ export async function upsertTranslation(
         h[$matnKey]     = $text,
         h[$isnadKey]    = $isnadText,
         h[$versionKey]  = $version,
-        h[$signedOffKey] = $signedOffBy
+        h[$signedOffKey] = $signedOffBy,
+        // Per language, because each is checked independently upstream: a
+        // narration's English can be human-verified while its Urdu is only
+        // machine-checked, and an answer quoting the Urdu must not inherit the
+        // English's assurance.
+        //
+        // This was in the BATCHED path and not here, which is the second time
+        // that pair has diverged — the seeder looked correct while the queue,
+        // the path production actually uses, wrote nothing. Found by draining
+        // 77 real messages through it and checking the result rather than the
+        // logs, which all said "translation applied".
+        h[$verificationKey] = $verification
 
     // The collection and its kitab as nodes rather than strings. This is what
     // makes "is my fast still valid if…" reach *The Book of Fasting* by
@@ -123,6 +134,7 @@ export async function upsertTranslation(
       // exactly why bulk loads looked healthy: the defect lived only on the
       // path the live queue uses.
       signedOffBy: event.provenance.signedOffBy ?? null,
+      verification: event.provenance.verification,
       version,
       // Per-language property keys. Flat properties rather than a separate
       // Translation node: a hadith has at most three, they are always read
@@ -131,6 +143,7 @@ export async function upsertTranslation(
       isnadKey: `isnad_${language}`,
       versionKey: versionKey(language),
       signedOffKey: `signedOffBy_${language}`,
+      verificationKey: `verification_matn_${language}`,
     },
   );
 

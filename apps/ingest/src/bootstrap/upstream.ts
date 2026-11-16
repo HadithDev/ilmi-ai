@@ -74,23 +74,45 @@ export function connectUpstream(config: UpstreamConfig): Sql {
  * ────────────────────────────────────────────────────────────────────────── */
 
 /**
- * What upstream considers fit to publish.
+ * What is fit to send, at a given verification floor.
  *
- * Mirrors `PUBLISHABLE_SQL` in upstream's `publication/eventBuilder.js`. Three
- * meanings of "verified" exist there and only the strictest is safe: the AI
- * checker finishing and the pipeline reaching its terminal state both leave
- * text no person has read. `verifiedCheckedAt` is a named human signing off.
+ * ┌─ This used to require a human sign-off, and that was wrong ────────────┐
+ * │ The gate agreed for this system is upstream's terminal `PROCESSED`     │
+ * │ stage — what its own UI calls "Verified" — with the human sign-off     │
+ * │ carried per event in `provenance.verification` rather than acting as   │
+ * │ the gate. The seeder kept the stricter predicate, so it silently        │
+ * │ disagreed with `publication/ilmiSync.js`.                             │
+ * │                                                                       │
+ * │ Found by using it: asking for 75 Sahih Muslim translations returned 2. │
+ * │ Muslim has 19,862 at PROCESSED and ZERO human sign-offs, so the strict │
+ * │ gate excluded essentially the whole collection — and reported "read 2" │
+ * │ rather than an error, which is the shape of problem worth hunting.     │
+ * └────────────────────────────────────────────────────────────────────────┘
  *
  * `IS DISTINCT FROM` rather than `= false` because both flags are nullable
  * upstream — `= false` silently drops legacy rows.
  */
-const PUBLISHABLE = `
-  t.stage = 'PROCESSED'
-  AND t."verifiedCheckedAt" IS NOT NULL
+const VERIFICATION_FLOORS = {
+  /** Reached the terminal stage. The agreed gate. */
+  processed: `t.stage = 'PROCESSED'`,
+  /** Additionally signed off by a named person. A strict subset. */
+  human_signed: `t.stage = 'PROCESSED'
+    AND t."verifiedCheckedAt" IS NOT NULL
+    AND COALESCE(t."verifiedCheckedByName", '') <> ''`,
+} as const;
+
+export type VerificationFloor = keyof typeof VERIFICATION_FLOORS;
+
+export const DEFAULT_FLOOR: VerificationFloor = "processed";
+
+const publishableSql = (floor: VerificationFloor = DEFAULT_FLOOR) => `
+  ${VERIFICATION_FLOORS[floor]}
   AND t."isActive"  IS DISTINCT FROM false
   AND t."isDeleted" IS DISTINCT FROM true
   AND h."isDeleted" IS DISTINCT FROM true
 `;
+
+const PUBLISHABLE = publishableSql(DEFAULT_FLOOR);
 
 /** How many translations are publishable right now. */
 export async function countPublishable(sql: Sql): Promise<number> {
@@ -179,7 +201,13 @@ interface TranslationRow {
  */
 export async function* streamTranslations(
   sql: Sql,
-  options: { batchSize?: number; afterId?: number; book?: string; limit?: number } = {},
+  options: {
+    batchSize?: number;
+    afterId?: number;
+    book?: string;
+    limit?: number;
+    floor?: VerificationFloor;
+  } = {},
 ): AsyncGenerator<TranslationRow> {
   const batchSize = options.batchSize ?? 500;
   let after = options.afterId ?? 0;
@@ -208,7 +236,7 @@ export async function* streamTranslations(
       JOIN "Hadiths" h       ON h.id = t."hadithId"
       JOIN "Hadithbooks" b   ON b.id = h."hadithbookId"
       LEFT JOIN "BookVolumes" bv ON bv.id = h."bookVolumeId"
-      WHERE ${PUBLISHABLE}
+      WHERE ${publishableSql(options.floor ?? DEFAULT_FLOOR)}
         AND t.id > $1
         ${options.book ? "AND b.name = $3" : ""}
       ORDER BY t.id
@@ -245,9 +273,22 @@ export function buildTranslationEvent(
   }
   const text = (row.text ?? "").trim();
   if (!text) return { ok: false, reason: "empty text" };
-  if (!row.signedOffAt) return { ok: false, reason: "no verifiedCheckedAt" };
+
+  // The gate is the stage, checked a second time and independently of the
+  // query — the same defence-in-depth the consumer applies to grades.
+  if (row.stage !== "PROCESSED") {
+    return { ok: false, reason: `stage is ${JSON.stringify(row.stage)}, not PROCESSED` };
+  }
+
+  // The stronger claim is made only when the row carries BOTH the instant and
+  // the name. A sign-off timestamp with no signer means the sign-off path
+  // wrote a partial record, which is worth reporting rather than downgrading.
   const signedOffBy = (row.signedOffBy ?? "").trim();
-  if (!signedOffBy) return { ok: false, reason: "no named signer" };
+  const hasSignOff = Boolean(row.signedOffAt);
+  if (hasSignOff && !signedOffBy) {
+    return { ok: false, reason: "verifiedCheckedAt set but verifiedCheckedByName empty" };
+  }
+  const verification = hasSignOff ? ("human_verified" as const) : ("ai_checked" as const);
 
   // Upstream's `reference` column is empty on every signed-off row, so the
   // citation is synthesised from the collection and the conventional number —
@@ -290,8 +331,13 @@ export function buildTranslationEvent(
     // isnadText omitted deliberately — no source column exists anywhere upstream.
     provenance: {
       stage: row.stage,
-      signedOffAt: new Date(row.signedOffAt).toISOString(),
-      signedOffBy,
+      // Explicit, not implied. Without this every event defaulted to
+      // `ai_checked`, which UNDERSTATES the 26,030 rows that do carry a named
+      // signer — wrong in the opposite direction to the gate bug above.
+      verification,
+      ...(hasSignOff
+        ? { signedOffAt: new Date(row.signedOffAt!).toISOString(), signedOffBy }
+        : {}),
       sourceSystem: "hadith-translation" as const,
     },
   };
