@@ -37,6 +37,14 @@ const EnvSchema = z.object({
   LLM_PROVIDER: z.enum(["openrouter", "anthropic"]).default("openrouter"),
   OPENROUTER_API_KEY: z.string().min(1).optional(),
   /**
+   * Embedding model for queries.
+   *
+   * MUST match the model that produced the stored vectors. Changing it without
+   * re-embedding the corpus makes every similarity score meaningless, and
+   * nothing errors — retrieval just returns the wrong narrations.
+   */
+  EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
+  /**
    * Required even when unused, because `container.ts` used to construct an
    * Anthropic client eagerly and a missing key failed at the first question
    * rather than at boot. Keep it until the Anthropic path is removed; a

@@ -47,7 +47,7 @@ than asserted.
 |---|---|---|
 | **B1** | Gold set — 50 questions, three languages, each paired with what should answer it | A recall number means something. [[evaluation]] |
 | **B2** | Hybrid retrieval — vector per kind, full-text, kitab traversal, rank fusion, tier gate | hit rate > 0.85 on B1 · tier leakage zero |
-| **B3** | The agent — plan, retrieve, reflect, generate, validate citations | The 501 is gone |
+| ~~**B3**~~ | ~~The agent~~ — **done, one round** | ✅ The 501 is gone. Retrieve → judge sufficiency → generate → validate citations. ❌ No reflection loop, no query transformation, no conversation history |
 | **B4** | Load the isnad — 2,875 narrators and 34,153 links already scraped | A narration shows its chain; narrator traversal works |
 | **B5** | Research mode — saved runs with a corpus watermark | A citation can be re-verified against the corpus state that produced it |
 

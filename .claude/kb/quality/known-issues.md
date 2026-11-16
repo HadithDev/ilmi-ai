@@ -29,9 +29,6 @@ visibly in their own wording. For fiqh across four madhahib, mostly they will no
 
 ## High
 
-### No answer path
-`POST /v1/ask` returns 501. Retriever and agent both throw by construction. Phase B2–B3.
-
 ### The gold set scores 1.000 over nothing
 Four placeholder entries with empty expectation lists, and `recallAtK` **rewards** an empty `must`.
 So Phase B's baseline is a perfect score by construction — the worst possible starting point for a
@@ -51,6 +48,21 @@ image, or it switches on a code path that is not there.
 ### Upstream `publication/` is uncommitted
 1,732 lines untracked in the Hadith Translation working tree, with the Ilmi sync service on top. One
 `git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
+
+### Retrieval has no traversal or reranker
+Vector fusion is the whole ranking. A narration reachable only by an edge — a kitab sibling, a
+verse reference, a scholar-signed juristic relation — is missed, and `RetrievalResult.steps` is
+always empty. `KIND_WEIGHTS` is an informed guess that the gold set should settle. A cross-encoder
+reranker over the top 20 is probably the largest precision win still available.
+
+### Verses and tafsir are retrievable in the contract but not in practice
+`Citation` carries them; the retriever searches only `:Hadith` vectors. A question whose answer is
+a verse finds nothing — which is the qawwam case.
+
+### The agent answers in one round
+`MAX_RETRIEVAL_ROUNDS` is 3 and unused. No reflection-driven re-search, no query transformation
+(step-back and HyDE are configured as a job and never called), no conversation history — a
+follow-up saying "it" has no referent.
 
 ## Medium
 
@@ -133,6 +145,8 @@ something returns empty rather than erroring.
 | The enrichment worker looped forever on a persistent failure | It selects by "has no enrichment at this version", and a FAILED narration still has none — so the same rows were re-selected every page. An invalid model id made every call fail and the run never terminated. It now tracks what it has attempted in-run |
 | `:batch` on a model id looked like free money | Halves the price and enrichment has no latency requirement — but OpenRouter refuses it outright: the batch tier is a separate asynchronous API, not an id suffix. Worth building for a corpus-wide pass; not for a run of fifty |
 | Structured output was documented but never wired | The contract said the schema "is handed to the model as its structured-output schema". Nothing passed it, so the model free-formed JSON and got it partly right — which is worse than wrong, because a half-filled object validates for the fields it did supply. Now derived from the zod schema via `zod-to-json-schema` and sent as `response_format` with `strict: true` |
+| Sufficiency contradicted the answer it labelled | `judge()` returned "sufficient" for three or more narrations. Eight were retrieved for a question about swallowing water during wudu, none addressing it — the prose said so at length while the label beside it said sufficient. Now a `reflection` model call that reads the narrations against the question, failing toward `partial` so a broken judgement cannot claim adequacy |
+| The model was asked to echo an id it had no knowledge of | `hadithId` is `z.coerce.string()`, which the derived JSON Schema treats as OPTIONAL — so the model omitted it on about a fifth of calls and those enrichments were discarded. Removed from the schema sent to the model and injected by the worker, which knows it |
 | A renamed field silently became version 0 | `payloadVersion` → `sentVersion`; the missing field defaulted to 0, so every freshly-synced row was then classified *stale*. Now throws — `0` is a legitimate version and absence cannot be folded into it with `\|\|` |
 
 ## Related

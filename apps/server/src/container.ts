@@ -15,6 +15,7 @@ import {
   createFixtureAgent,
   createGraphClient,
   createModelClient,
+  createOpenRouterEmbeddings,
   createRetriever,
   type Agent,
   type Database,
@@ -54,21 +55,25 @@ export function createContainer(env: Env): Container {
     appName: "Ilmi AI",
   });
 
+  // The SAME model that produced the stored vectors. A different one shares
+  // no space with them and cosine distance between the two is meaningless —
+  // with nothing failing, so retrieval would simply return wrong rows.
+  const embedder = createOpenRouterEmbeddings({
+    apiKey: env.OPENROUTER_API_KEY!,
+    model: env.EMBEDDING_MODEL,
+  });
+
   const retriever = createRetriever({
     graph,
-    // The embedding model is deliberately unchosen. It is the one decision
-    // that should be settled by measuring recall per language against the
-    // gold set rather than by argument — multilingual quality varies sharply
-    // across Arabic and Urdu, and vendor benchmarks do not predict it.
-    embed: async () => {
-      throw new Error("No embedding model configured — chosen in Phase 1 by measurement");
+    embed: async (text, role) => {
+      const [vector] = await embedder.embed([text], { role });
+      return vector!;
     },
   });
 
-  // Retrieval and generation are not built yet, so the real agent throws. In
-  // development the fixture agent stands in, which is what makes the interface
-  // reviewable before the hardest part of the system exists. It refuses to
-  // construct in production, and `loadEnv` refuses the flag there too.
+  // The real agent now. The fixture remains selectable because it is useful
+  // for interface work with no model spend and no corpus — but it is no longer
+  // the only thing that answers, and it is refused in production.
   const agent = env.ILMI_FIXTURE_AGENT ? createFixtureAgent() : createAgent({ llm, retriever });
 
   return {

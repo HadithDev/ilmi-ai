@@ -154,12 +154,16 @@ export async function clearEmbeddings(
 /** Which narrations still need enriching at this version. */
 export async function hadithNeedingEnrichment(
   graph: GraphClient,
-  options: { collection?: string; version: string; limit: number },
+  options: { collection?: string; chapterMatch?: string; version: string; limit: number },
 ): Promise<{ hadithId: string; reference: string; collection: string; chapterName: string | null; matn: Record<string, string> }[]> {
   return graph.read(
     `
     MATCH (h:Hadith)
     WHERE ($collection IS NULL OR h.collection = $collection)
+      // Scoping by kitab, so a run can cover one topic rather than whichever
+      // narrations happen to sort first. Case-insensitive substring: the
+      // operator knows "Fasting", not "Kitab Ul Siyam".
+      AND ($chapterMatch IS NULL OR toLower(coalesce(h.chapterName, '')) CONTAINS toLower($chapterMatch))
       // Something readable to enrich. A node whose languages have not arrived
       // yet is skipped rather than enriched empty.
       AND (h.matn_ar IS NOT NULL OR h.matn_en IS NOT NULL OR h.matn_ur IS NOT NULL)
@@ -178,7 +182,12 @@ export async function hadithNeedingEnrichment(
     // cause is the parameter type rather than the clause.
     LIMIT toInteger($limit)
     `,
-    { collection: options.collection ?? null, version: options.version, limit: options.limit },
+    {
+      collection: options.collection ?? null,
+      chapterMatch: options.chapterMatch ?? null,
+      version: options.version,
+      limit: options.limit,
+    },
   );
 }
 

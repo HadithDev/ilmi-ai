@@ -142,9 +142,8 @@ export function enrichmentUserMessage(input: EnrichmentInput): string {
     if (text) lines.push(`--- ${labels[lang]} ---`, text, "");
   }
 
-  lines.push(
-    `Produce the enrichment for hadithId "${input.hadithId}".`,
-    "Return it through the structured output tool. Nothing else.",
-  );
+  // Deliberately does not ask for the id back: the caller knows it, and
+  // asking only created a field the model could omit.
+  lines.push("Produce the enrichment for the narration above.");
   return lines.join("\n");
 }

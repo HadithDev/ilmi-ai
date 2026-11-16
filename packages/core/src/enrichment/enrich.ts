@@ -34,11 +34,31 @@ import {
  * `$refStrategy: "none"` inlines everything. Providers vary in how well they
  * follow `$ref`, and an unresolved reference degrades to an unconstrained
  * object — which is the failure this exists to prevent.
+ *
+ * ┌─ `hadithId` is removed before the model sees this ─────────────────────┐
+ * │ The worker already knows the id. Asking a model to echo an identifier  │
+ * │ it has no knowledge of buys nothing and adds a failure mode — and it   │
+ * │ did: `HadithId` is `z.coerce.string()`, which the derived schema       │
+ * │ treats as OPTIONAL, so the model omitted it on roughly a fifth of      │
+ * │ calls and those enrichments were discarded.                           │
+ * │                                                                       │
+ * │ Injected after parsing instead, which is both correct and cheaper —    │
+ * │ one fewer field to generate on every call in the corpus.               │
+ * └────────────────────────────────────────────────────────────────────────┘
  */
-export const ENRICHMENT_JSON_SCHEMA = zodToJsonSchema(EnrichmentOutput, {
-  $refStrategy: "none",
-  target: "jsonSchema7",
-}) as Record<string, unknown>;
+export const ENRICHMENT_JSON_SCHEMA = (() => {
+  const full = zodToJsonSchema(EnrichmentOutput, {
+    $refStrategy: "none",
+    target: "jsonSchema7",
+  }) as { properties?: Record<string, unknown>; required?: string[] };
+
+  const { hadithId: _omitted, ...properties } = full.properties ?? {};
+  return {
+    ...full,
+    properties,
+    required: (full.required ?? []).filter((key) => key !== "hadithId"),
+  } as Record<string, unknown>;
+})();
 
 export interface EnrichResult {
   stored: StoredEnrichment;
@@ -65,7 +85,11 @@ export async function enrichHadith(
     responseSchema: { name: "enrichment", schema: ENRICHMENT_JSON_SCHEMA },
   });
 
-  const parsed = EnrichmentOutput.safeParse(extractJson(raw));
+  // The id is ours, not the model's — see ENRICHMENT_JSON_SCHEMA.
+  const parsed = EnrichmentOutput.safeParse({
+    ...(extractJson(raw) as object),
+    hadithId: input.hadithId,
+  });
   if (!parsed.success) {
     throw new UpstreamError(
       `enrichment for ${input.hadithId} did not match the schema: ` +
@@ -75,16 +99,6 @@ export async function enrichHadith(
   }
 
   const output = parsed.data;
-
-  // The model is asked for the id it was given. If it returns a different one
-  // the response is about something else, and attaching it would corrupt the
-  // corpus silently — the vectors would hang off the wrong narration.
-  if (String(output.hadithId) !== input.hadithId) {
-    throw new UpstreamError(
-      `enrichment returned hadithId ${output.hadithId} for input ${input.hadithId}`,
-      "enrichment",
-    );
-  }
 
   return {
     stored: {
