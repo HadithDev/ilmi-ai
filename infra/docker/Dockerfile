@@ -50,6 +50,17 @@ ENV NODE_ENV=production
 
 COPY --from=build /app/dist ./dist
 
+# The SQL migrations, which are READ FROM DISK at run time rather than bundled —
+# drizzle's migrator opens `meta/_journal.json` and each .sql file itself, so
+# bundling `migrate.ts` does not carry them along.
+#
+# Published at /app/drizzle, which is the first candidate
+# `resolveMigrationsFolder()` in packages/core/src/db/migrate.ts probes. Move
+# either without the other and the migrate task fails with
+# "Can't find meta/_journal.json file" — and CI treats that as fatal, so the
+# whole deploy stops.
+COPY --from=build /app/packages/core/drizzle ./drizzle
+
 # Drop privileges. Nothing here writes to the filesystem at runtime.
 RUN addgroup -S ilmi && adduser -S ilmi -G ilmi
 USER ilmi
