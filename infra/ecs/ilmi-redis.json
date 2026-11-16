@@ -1,0 +1,53 @@
+{
+  "family": "ilmi-redis",
+  "networkMode": "bridge",
+  "requiresCompatibilities": ["EC2"],
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "volumes": [
+    {
+      "name": "redis-data",
+      "host": { "sourcePath": "/var/lib/ilmi/redis" }
+    }
+  ],
+  "containerDefinitions": [
+    {
+      "name": "redis",
+      "image": "redis:7.4-alpine",
+      "cpu": 256,
+      "memory": 1024,
+      "memoryReservation": 512,
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 6379, "hostPort": 6379, "protocol": "tcp" }
+      ],
+      "command": [
+        "redis-server",
+        "--protected-mode", "no",
+        "--maxmemory", "384mb",
+        "--maxmemory-policy", "noeviction",
+        "--appendonly", "yes",
+        "--appendfsync", "everysec",
+        "--save", "",
+        "--dir", "/data"
+      ],
+      "mountPoints": [
+        { "sourceVolume": "redis-data", "containerPath": "/data" }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "redis-cli ping | grep -q PONG || exit 1"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 15
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-redis",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

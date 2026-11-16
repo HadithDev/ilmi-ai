@@ -95,14 +95,33 @@ a small cost and a millisecond of latency on every call, inherited for no reason
 
 ### 8. Capacity
 
-The cluster is a single `t4g.large` with roughly **640 CPU units and 5.2 GiB free**. Server plus
-ingest reserve 512 units, leaving 128 — not enough to place a `migrate` run-task.
+This section described a cluster that no longer exists. **Superseded 2026-11-15.**
 
-While Ilmi is pre-production, give it a **second capacity provider** (`ilmi-ec2-cp`) backed by a
-small `t4g.medium` ASG, and pin its services to it. This keeps a half-built worker away from the
-production API. At launch, drop the pin and fold Ilmi into the shared pool — a single-node capacity
-provider has no failover, which is the same single-point-of-failure problem already open on the
-hadith side.
+The plan was a second capacity provider (`ilmi-ec2-cp`) on its own small `t4g.medium` ASG, with
+Ilmi's services pinned to it, to keep a half-built worker away from the production API.
+
+That is not what was built. The cluster was scaled down to a **single `c7g.4xlarge`**
+(`hadith-ecs-node`) on the one capacity provider `hadith-ec2-cp`, and `ilmi-ec2-cp` was never
+created. Ilmi shares the pool. Measured headroom on that node, 2026-11-15:
+
+| | registered | remaining |
+|---|---|---|
+| CPU units | 16,384 | 3,200 |
+| Memory (MiB) | 31,496 | 21,768 |
+
+So capacity is not the constraint it was — `migrate` places fine. **CPU is the tight one**, because
+`hadith-media-gen` reserves 12,288 units on its own; memory is comfortable. Ilmi's three tasks
+reserve a few hundred units between them.
+
+What this gave up: the isolation. A half-built Ilmi worker now shares a node with the production
+Hadith API, and ECS places tasks by available resources, not by application. A runaway Ilmi task
+competes for CPU with hadith. The protections are reservation limits in the task definitions and
+nothing else — there is no cgroup-level guarantee beyond what `cpu`/`memory` buy.
+
+⚠️ **Do not reintroduce `ilmi-ec2-cp` in `.github/workflows/deploy.yml` without creating it first.**
+`run-task` against a non-existent capacity provider fails with an `InvalidParameterException` that
+names the strategy and not the provider, so it reads like a malformed request rather than a missing
+resource.
 
 Adding a node to the same cluster does **not** segregate the applications. ECS places tasks by
 available capacity, so without a separate capacity provider or placement constraints the two

@@ -53,16 +53,32 @@ The failure reads as a GitHub problem rather than an AWS one — the step's erro
 cannot be assumed, not that the repository is untrusted — so check the trust policy before
 debugging the workflow.
 
-### Nothing is deployed
-The four task definitions `ilmi-server`, `ilmi-ingest`, `ilmi-migrate` and `ilmi-enrich` are
-registered at revision 1 and request the right secrets, and the `ilmi-server` ECR repository
-exists. Still missing: the image itself (above), `ilmi-neo4j` scaled 0 → 1, the `ilmi-server` and
-`ilmi-ingest` services, and an ALB target group plus listener rule. CloudWatch confirms the queue
-has never carried a message. Phase A7, steps in [[../../infra/aws/HANDOFF]].
+### Only the datastores are deployed — the application has no image
+Updated 2026-11-17 01:35. The infrastructure is now complete; **the only thing missing is the
+image**, and that is blocked on the OIDC trust policy above, not on anything in this repository.
 
-Revision 1 of each family carries the image tag `:main`, which does not exist yet. A deploy
-overwrites it with an immutable SHA tag; a service created *before* the first successful CI run
-would sit in a pull-image backoff.
+Running:
+
+| | |
+|---|---|
+| `ilmi-neo4j` | **1/1**, Neo4j 5.26.33, `Started.` — the database initialised fresh at 2026-11-16T21:21:15Z and `NEO4J_AUTH` was accepted (`Changed password for user 'neo4j'`) |
+| `ilmi-redis` | **1/1**, Redis 7.4.12, healthy |
+| `neo4j.ilmi.internal` · `redis.ilmi.internal` | both A records registered → 172.31.7.232 |
+| `ilmi-server` · `ilmi-ingest` · `ilmi-migrate` · `ilmi-enrich` | registered at revision 1, requesting the right secrets |
+| `ilmi-server-tg` + listener rule 400 | `ilmi.hadithtranslation.com`, HTTP:3000, health check `/health` |
+| `ilmi-server` · `ilmi-ingest` services | created, wired, **`desiredCount: 0`** |
+
+⚠️ **`desiredCount` is 0 deliberately, and CI will not raise it.** Revision 1 of each family
+carries the image tag `:main`, which does not exist, so a task at desired ≥ 1 would sit in a
+pull-image backoff generating failure events. `update-service --force-new-deployment` — what the
+workflow runs — does **not** change `desiredCount`. So after the first successful build someone
+must scale `ilmi-server` and `ilmi-ingest` to 1 by hand, once. It is the last manual step.
+
+`ilmi.hadithtranslation.com/health` returns **503** until then, which is correct: the rule and
+target group exist, the target group has no targets.
+
+CloudWatch confirms the queue has never carried a message. Phase A7, steps in
+`infra/aws/HANDOFF.md`.
 
 ### The six secrets are unverified
 `ilmi/backend/secrets` was last written 2026-11-15T23:33 and holds two versions. Whether all six

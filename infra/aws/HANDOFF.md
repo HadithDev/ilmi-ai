@@ -144,15 +144,39 @@ is `instance` rather than `ip`.
 
 ## Secret contents, when finished
 
-`ilmi/backend/secrets` must hold all five keys before any task will start:
+**Corrected 2026-11-15. This list was wrong — it said five keys and omitted `SESSION_SECRET`,
+which `apps/server/src/config/env.ts` requires with `min(32)`. Without it `ilmi-server` exits at
+boot on a Zod `ConfigError`.**
 
-| key | status |
-|---|---|
-| `OPENROUTER_API_KEY` | ✅ already there |
-| `NEO4J_AUTH` | ❗ add — form `neo4j/<password>` |
-| `NEO4J_PASSWORD` | ❗ add — the password alone, for the app |
-| `DATABASE_URL` | ❗ add — from step 6 |
-| `ANTHROPIC_API_KEY` | ❗ add any non-empty placeholder — a config check still demands it, though nothing uses it |
+`ilmi/backend/secrets` must hold these before `ilmi-server` will start:
+
+| key | read by | status |
+|---|---|---|
+| `NEO4J_AUTH` | `ilmi-neo4j` | form `neo4j/<password>` — the whole string |
+| `NEO4J_PASSWORD` | server, ingest | the password alone |
+| `DATABASE_URL` | server, migrate | from step 6 |
+| `SESSION_SECRET` | server | **min 32 chars.** Not signing anything yet; required so no environment reaches production without one |
+| `ANTHROPIC_API_KEY` | server, ingest | any non-empty value. `env.ts` requires `min(1)` and `container.ts` constructs the client eagerly; the SDK does not validate on construction, so a placeholder boots and would only fail on a real model call |
+| `OPENROUTER_API_KEY` | nothing, yet | already present. Keep it — `createModelClient` defaults to this provider, but `container.ts:45` bypasses the port and calls Anthropic directly |
+
+`TELEGRAM_BOT_TOKEN` is **not** in this list and is no longer declared in
+`infra/ecs/ilmi-server.json`.
+
+### The trap that is worth stating plainly
+
+**A key declared in a task definition's `secrets` must exist, whether or not the code needs it.**
+ECS resolves every declared secret before the container starts. `env.ts` has
+`TELEGRAM_BOT_TOKEN: z.string().optional()`, so the *application* is happy without it — but while
+the task definition declared it, a missing key failed the task with a
+`ResourceInitializationError` and it never reached the application at all. "Optional in code" and
+"optional in the task definition" are different things.
+
+### Updating the secret
+
+⚠️ **`put-secret-value` replaces the entire secret.** `OPENROUTER_API_KEY` was already there and a
+blind put would silently drop it. Read, merge, write — see `merge-ilmi-secrets.sh` in the workspace
+root, which does exactly that and prompts before writing. Secrets Manager retains the previous
+version, so a mistake is recoverable.
 
 ---
 

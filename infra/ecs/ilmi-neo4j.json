@@ -1,0 +1,99 @@
+{
+  "containerDefinitions": [
+    {
+      "name": "neo4j",
+      "image": "neo4j:5.26-community",
+      "cpu": 1024,
+      "memory": 6144,
+      "memoryReservation": 4096,
+      "portMappings": [
+        {
+          "containerPort": 7687,
+          "hostPort": 7687,
+          "protocol": "tcp"
+        },
+        {
+          "containerPort": 7474,
+          "hostPort": 7474,
+          "protocol": "tcp"
+        }
+      ],
+      "essential": true,
+      "environment": [
+        {
+          "name": "NEO4J_server_default__listen__address",
+          "value": "0.0.0.0"
+        },
+        {
+          "name": "NEO4J_server_memory_heap_max__size",
+          "value": "2G"
+        },
+        {
+          "name": "NEO4J_server_memory_pagecache_size",
+          "value": "1G"
+        },
+        {
+          "name": "NEO4J_server_memory_heap_initial__size",
+          "value": "1G"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "neo4j-data",
+          "containerPath": "/data"
+        },
+        {
+          "sourceVolume": "neo4j-logs",
+          "containerPath": "/logs"
+        }
+      ],
+      "volumesFrom": [],
+      "secrets": [
+        {
+          "name": "NEO4J_AUTH",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:NEO4J_AUTH::"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-neo4j",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "ecs"
+        }
+      },
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://localhost:7474 || exit 1"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 120
+      },
+      "systemControls": []
+    }
+  ],
+  "family": "ilmi-neo4j",
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "networkMode": "bridge",
+  "volumes": [
+    {
+      "name": "neo4j-data",
+      "host": {
+        "sourcePath": "/var/lib/ilmi/neo4j/data"
+      }
+    },
+    {
+      "name": "neo4j-logs",
+      "host": {
+        "sourcePath": "/var/lib/ilmi/neo4j/logs"
+      }
+    }
+  ],
+  "placementConstraints": [],
+  "requiresCompatibilities": [
+    "EC2"
+  ]
+}
