@@ -38,18 +38,39 @@ export function pigmentFor(name: string) {
 }
 
 /**
- * Square-rooted so a collection fifty times larger is about seven times wider
- * rather than fifty: a linear scale would reduce every small book to a sliver
- * and make the shelf unreadable, which defeats the point of encoding it.
+ * Size is absolute, not relative to the largest collection on the shelf.
+ *
+ * Scaling against the current maximum seems obvious and is wrong: it makes the
+ * biggest book maximally wide *whatever its size*, so a shelf holding a single
+ * 34-narration fragment drew it as thick as a complete Sahih. The encoding
+ * then says "this is the largest thing here" when the reader takes it to mean
+ * "this is a lot" — and it silently rescales every spine each time a book is
+ * added, so nothing on the shelf can be compared with what you saw yesterday.
+ *
+ * REFERENCE is a complete major collection — Bukhari is ~7,185 narrations. A
+ * volume at full width is therefore a volume that is actually all there, and a
+ * partial ingest looks partial. The shelf thickens as the corpus grows.
  */
-export function spineWidth(count: number, max: number): number {
-  if (max <= 0) return 36;
-  return Math.round(30 + Math.sqrt(count / max) * 36);
+const REFERENCE = 7_500;
+
+/**
+ * Square-rooted so a collection fifty times larger is about seven times wider
+ * rather than fifty: a linear scale would reduce every small book to an
+ * invisible sliver and make the shelf unreadable.
+ */
+export function spineWidth(count: number): number {
+  const t = Math.min(1, Math.sqrt(Math.max(0, count) / REFERENCE));
+  // Floor of 16px: below that the vertical title is unreadable and the volume
+  // stops looking like a book at all.
+  return Math.round(16 + t * 50);
 }
 
-export function spineHeight(count: number, max: number): number {
-  if (max <= 0) return 230;
-  return Math.round(196 + Math.sqrt(count / max) * 84);
+export function spineHeight(count: number): number {
+  const t = Math.min(1, Math.sqrt(Math.max(0, count) / REFERENCE));
+  // Height varies far less than width. Real shelves hold books of similar
+  // height and wildly different thickness, and the eye reads thickness as
+  // quantity far more readily than it reads height.
+  return Math.round(214 + t * 64);
 }
 
 /** The cylinder. Dark edge, highlight near the hinge, falloff, dark far edge. */
@@ -63,20 +84,18 @@ const LIGHTING =
 
 export function Spine({
   holding,
-  max,
   raised,
   onHover,
   onSelect,
 }: {
   holding: CollectionHolding;
-  max: number;
   raised: boolean;
   onHover: () => void;
   onSelect: () => void;
 }) {
   const p = pigmentFor(holding.name);
-  const w = spineWidth(holding.hadithCount, max);
-  const h = spineHeight(holding.hadithCount, max);
+  const w = spineWidth(holding.hadithCount);
+  const h = spineHeight(holding.hadithCount);
   const reach = holding.hadithCount > 0 ? holding.enrichedCount / holding.hadithCount : 0;
 
   return (

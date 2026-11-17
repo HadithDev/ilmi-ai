@@ -29,7 +29,6 @@ export function Sources({ onBack }: { onBack: () => void }) {
   }, []);
 
   const all = data?.collections ?? [];
-  const max = all.reduce((m, c) => Math.max(m, c.hadithCount), 0);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -107,7 +106,6 @@ export function Sources({ onBack }: { onBack: () => void }) {
                   <Spine
                     key={c.name}
                     holding={c}
-                    max={max}
                     raised={(hovered ?? selected) === c.name}
                     onHover={() => setHovered(c.name)}
                     onSelect={() => setSelected(c.name)}
