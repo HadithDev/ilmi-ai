@@ -14,3 +14,4 @@ export * from "./ingestion.ts";
 export * from "./scripture.ts";
 export * from "./enrichment.ts";
 export * from "./ask.ts";
+export * from "./library.ts";

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LogOut, PanelLeft, Plus, Sun, Trash2 } from "lucide-react";
+import { Library, LogOut, PanelLeft, Plus, Sun, Trash2 } from "lucide-react";
 import { cn, Wordmark } from "@ilmi/ui";
-import { api, type ConversationSummary } from "../lib/api";
+import { api, getLibrary, type ConversationSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toggleTheme } from "../lib/theme";
 import { useConversation } from "../lib/conversation";
@@ -14,12 +14,22 @@ import { MessageTurn } from "../components/MessageTurn";
  * Three columns borrowed from the manuscript page rather than from chat apps:
  * navigation, the text, and the margin.
  */
-export function Chat() {
+export function Chat({ onOpenSources }: { onOpenSources: () => void }) {
   const { user, signOut } = useAuth();
   const { turns, conversationId, status, busy, send, stop, reset, load } = useConversation();
   const [navOpen, setNavOpen] = useState(true);
   const [history, setHistory] = useState<ConversationSummary[]>([]);
   const bottom = useRef<HTMLDivElement>(null);
+  const [holdings, setHoldings] = useState<{ hadith: number; collections: number } | null>(null);
+
+  // The grounding line states a real number or no number at all. A hardcoded
+  // figure would be a claim about the corpus that the corpus never made, and
+  // it would go stale the first time a book is ingested.
+  useEffect(() => {
+    getLibrary()
+      .then((l) => setHoldings({ hadith: l.totals.enriched, collections: l.totals.collections }))
+      .catch(() => {});
+  }, []);
 
   const refresh = useCallback(() => {
     api
@@ -152,6 +162,8 @@ export function Chat() {
             <div ref={bottom} />
           </main>
 
+          <GroundingStrip holdings={holdings} onOpenSources={onOpenSources} />
+
           <Composer busy={busy} onSend={send} onStop={stop} />
         </div>
       </div>
@@ -192,6 +204,50 @@ function Empty() {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * What the answers rest on, stated on every screen.
+ *
+ * Placed above the composer rather than in the empty state, so it is still
+ * there while a reader is looking at an answer — which is the moment the
+ * question "where did this come from?" actually occurs to them. The count is
+ * of ENRICHED narrations, not ingested ones: a narration without embeddings
+ * cannot be retrieved, so counting it here would overstate what any given
+ * answer could have drawn on.
+ */
+function GroundingStrip({
+  holdings,
+  onOpenSources,
+}: {
+  holdings: { hadith: number; collections: number } | null;
+  onOpenSources: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-2">
+      <p className="text-xs text-ink-faint">
+        {holdings && holdings.hadith > 0 ? (
+          <>
+            Answers are drawn only from{" "}
+            <span className="text-ink-muted">{holdings.hadith.toLocaleString()} ahadith</span> across{" "}
+            {holdings.collections === 1 ? "one collection" : `${holdings.collections} collections`},
+            and cite each one.
+          </>
+        ) : (
+          <>Answers are drawn only from the narrations in this library, and cite each one.</>
+        )}
+      </p>
+
+      <button
+        type="button"
+        onClick={onOpenSources}
+        className="flex items-center gap-1.5 rounded px-2 py-1 font-mono text-[0.625rem] tracking-widest text-accent uppercase transition-colors hover:bg-accent-wash"
+      >
+        <Library className="size-3.5" aria-hidden />
+        Explore sources
+      </button>
     </div>
   );
 }

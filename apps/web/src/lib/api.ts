@@ -7,7 +7,7 @@
  * TypeScript.
  */
 
-import type { AskRequest, AskStreamEvent, Citation } from "@ilmi/contracts";
+import type { AskRequest, AskStreamEvent, Citation, LibraryResponse } from "@ilmi/contracts";
 
 /** Relative in development (Vite proxies /v1) and in production (same origin
  *  behind the load balancer), so no environment branching is needed. */
@@ -160,4 +160,14 @@ export async function* askStream(
     // navigates away mid-answer.
     await reader.cancel().catch(() => {});
   }
+}
+
+/**
+ * What the library holds.
+ *
+ * Unauthenticated on the server, so this works before sign-in — the sources
+ * page is readable by anyone deciding whether to trust the thing.
+ */
+export function getLibrary(): Promise<LibraryResponse> {
+  return request<LibraryResponse>("/library");
 }
