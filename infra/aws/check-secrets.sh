@@ -12,10 +12,10 @@
 # minutes cheaper than reading that error.
 #
 # Needs secretsmanager:GetSecretValue. The `claude-readonly` user is denied it
-# by `claude-migration-deny`, deliberately — run this with an admin profile:
+# by `claude-migration-deny`, deliberately — run this with credentials that have it:
 #
-#   AWS_PROFILE=admin ./infra/aws/check-secrets.sh
-#   ./infra/aws/check-secrets.sh my-admin-profile
+#   ./infra/aws/check-secrets.sh
+#   ./infra/aws/check-secrets.sh some-profile   # only to override the default
 #
 set -uo pipefail
 
@@ -23,15 +23,32 @@ PROFILE="${1:-${AWS_PROFILE:-}}"
 REGION="${AWS_REGION:-us-east-2}"
 SECRET="${ILMI_SECRET_ID:-ilmi/backend/secrets}"
 
-if [ -z "$PROFILE" ]; then
-  echo "No profile given. Pass one as \$1 or set AWS_PROFILE." >&2
-  echo "Configured profiles:" >&2
+# No profile is not an error. `aws login` writes a [default] profile whose
+# session can be the most privileged identity on the machine, so demanding
+# --profile sends you looking for a name that does not exist. Fall through to
+# the default chain and say which identity is about to act.
+if [ -n "$PROFILE" ]; then
+  AWS_ARGS=(--profile "$PROFILE")
+else
+  AWS_ARGS=()
+fi
+
+WHO=$(aws "${AWS_ARGS[@]}" sts get-caller-identity --query Arn --output text 2>&1)
+if [ $? -ne 0 ]; then
+  echo "No usable AWS credentials${PROFILE:+ for profile '$PROFILE'}:" >&2
+  echo "  $WHO" | head -2 >&2
+  echo "Either run \`aws login\`, or pass a configured profile. Configured:" >&2
   grep -E '^\[' ~/.aws/credentials 2>/dev/null | tr -d '[]' | sed 's/^/  /' >&2
   exit 2
 fi
+echo "acting as: $WHO"
+case "$WHO" in
+  *:root) echo "  ⚠️  this is the account ROOT identity — it can do anything, including"
+          echo "      things this script does not intend. Prefer an admin IAM user." ;;
+esac
 
-json=$(aws secretsmanager get-secret-value \
-  --profile "$PROFILE" --region "$REGION" --secret-id "$SECRET" \
+json=$(aws "${AWS_ARGS[@]}" secretsmanager get-secret-value \
+  --region "$REGION" --secret-id "$SECRET" \
   --query SecretString --output text 2>&1)
 
 if [ $? -ne 0 ] || [ "${json:0:1}" != "{" ]; then

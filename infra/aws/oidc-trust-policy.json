@@ -15,7 +15,8 @@
           "token.actions.githubusercontent.com:sub": [
             "repo:HadithDev/hadith_translation_backend:*",
             "repo:HadithDev/hadith_translation_frontend:*",
-            "repo:HadithDev/ilmi-ai:*"
+            "repo:HadithDev/ilmi-ai:*",
+            "repo:HadithDev/islam_info_tube:*"
           ]
         }
       }

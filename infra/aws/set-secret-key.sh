@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Add or replace ONE key in ilmi/backend/secrets, leaving every other key alone.
 #
-#   AWS_PROFILE=admin ./infra/aws/set-secret-key.sh SESSION_SECRET
-#   AWS_PROFILE=admin ./infra/aws/set-secret-key.sh OPENROUTER_API_KEY sk-or-...
+#   ./infra/aws/set-secret-key.sh SESSION_SECRET
+#   ./infra/aws/set-secret-key.sh OPENROUTER_API_KEY sk-or-...
+#
+# Uses whatever credentials the AWS CLI resolves by default, and prints the
+# identity before doing anything. Set AWS_PROFILE only when the default is not
+# the one you want — the positional arguments here are KEY and VALUE, so a
+# profile cannot be passed that way.
 #
 # With no value, one is generated: 48 url-safe characters. Good for
 # SESSION_SECRET, useless for anything a provider issued.
@@ -28,11 +33,29 @@ if [ -z "$KEY" ]; then
   echo "usage: AWS_PROFILE=admin $0 KEY [value]" >&2
   exit 2
 fi
-if [ -z "$PROFILE" ]; then
-  echo "Set AWS_PROFILE to a profile that can read AND write this secret." >&2
-  echo "claude-readonly cannot: claude-migration-deny denies GetSecretValue." >&2
+# No profile is not an error. `aws login` writes a [default] profile whose
+# session can be the most privileged identity on the machine, so demanding
+# --profile sends you looking for a name that does not exist. Fall through to
+# the default chain and say which identity is about to act.
+if [ -n "$PROFILE" ]; then
+  AWS_ARGS=(--profile "$PROFILE")
+else
+  AWS_ARGS=()
+fi
+
+WHO=$(aws "${AWS_ARGS[@]}" sts get-caller-identity --query Arn --output text 2>&1)
+if [ $? -ne 0 ]; then
+  echo "No usable AWS credentials${PROFILE:+ for profile '$PROFILE'}:" >&2
+  echo "  $WHO" | head -2 >&2
+  echo "Either run \`aws login\`, or pass a configured profile. Configured:" >&2
+  grep -E '^\[' ~/.aws/credentials 2>/dev/null | tr -d '[]' | sed 's/^/  /' >&2
   exit 2
 fi
+echo "acting as: $WHO"
+case "$WHO" in
+  *:root) echo "  ⚠️  this is the account ROOT identity — it can do anything, including"
+          echo "      things this script does not intend. Prefer an admin IAM user." ;;
+esac
 
 # Generated rather than asked for, so a weak value is not invented by hand.
 # 36 bytes of urandom is 48 base64 characters, comfortably over the 32 that
@@ -45,7 +68,7 @@ fi
 TMP=$(mktemp) || exit 1
 trap 'rm -f "$TMP" "$TMP.new"' EXIT
 
-aws secretsmanager get-secret-value --profile "$PROFILE" --region "$REGION" \
+aws "${AWS_ARGS[@]}" secretsmanager get-secret-value --region "$REGION" \
   --secret-id "$SECRET" --query SecretString --output text > "$TMP" 2>"$TMP.err"
 if [ $? -ne 0 ] || [ ! -s "$TMP" ]; then
   echo "Could not read $SECRET:" >&2
@@ -77,7 +100,7 @@ case "$ok" in
   *) echo "aborted, nothing written"; exit 1 ;;
 esac
 
-ver=$(aws secretsmanager put-secret-value --profile "$PROFILE" --region "$REGION" \
+ver=$(aws "${AWS_ARGS[@]}" secretsmanager put-secret-value --region "$REGION" \
   --secret-id "$SECRET" --secret-string "file://$TMP.new" \
   --query VersionId --output text) || { echo "write failed" >&2; exit 1; }
 
