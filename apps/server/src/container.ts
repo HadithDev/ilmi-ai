@@ -16,6 +16,7 @@ import {
   createGraphClient,
   createModelClient,
   createOpenRouterEmbeddings,
+  createReranker,
   createRetriever,
   createVectorStore,
   type Agent,
@@ -70,9 +71,19 @@ export function createContainer(env: Env): Container {
   // IS; this answers what is similar to a question. See core/vectors.
   const vectors = createVectorStore({ kind: env.VECTOR_STORE, graph, db });
 
+  // Off unless configured. See RERANK_PROVIDER — this changes which evidence
+  // reaches an answer, so it is not on by default.
+  const reranker = createReranker({
+    provider: env.RERANK_PROVIDER,
+    apiKey: env.OPENROUTER_API_KEY,
+    ...(env.RERANK_MODEL ? { model: env.RERANK_MODEL } : {}),
+    appName: "Ilmi AI",
+  });
+
   const retriever = createRetriever({
     graph,
     vectors,
+    rerank: reranker,
     embed: async (text, role) => {
       const [vector] = await embedder.embed([text], { role });
       return vector!;

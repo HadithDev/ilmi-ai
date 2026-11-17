@@ -55,6 +55,20 @@ const EnvSchema = z.object({
    * while reporting perfect health.
    */
   VECTOR_STORE: z.enum(["neo4j", "pgvector"]).default("pgvector"),
+
+  /**
+   * Whether retrieved candidates are reordered by a cross-encoder.
+   *
+   * Defaults to OFF. Reranking adds a paid network call to the critical path
+   * and changes which evidence reaches an answer, so it is switched on
+   * deliberately — and ideally measured against a gold set first. Note that
+   * the gold set is currently four placeholder entries whose metric REWARDS an
+   * empty expectation list, so a before/after number from it today would mean
+   * nothing.
+   */
+  RERANK_PROVIDER: z.enum(["none", "openrouter"]).default("none"),
+  /** Overridable so a cheaper or self-hosted model can be tried without a deploy. */
+  RERANK_MODEL: z.string().min(1).optional(),
   /**
    * Only for `LLM_PROVIDER=anthropic`, which nothing uses.
    *

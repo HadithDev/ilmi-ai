@@ -20,6 +20,7 @@ import {
 import { IlmiError } from "../errors.ts";
 import type { GraphClient } from "../graph/driver.ts";
 import type { VectorStore } from "../vectors/types.ts";
+import type { Reranker } from "../rerank/types.ts";
 import { fuse, type FusedHit, type KindHit } from "./fuse.ts";
 import {
   RETRIEVAL_GRADE_FILTER,
@@ -55,6 +56,13 @@ export interface RetrieverDeps {
    * cosine distance between the two is meaningless, with nothing failing.
    */
   embed: (text: string, role: "query" | "document") => Promise<number[]>;
+  /**
+   * Reorders the surviving candidates by reading them against the question.
+   *
+   * Optional, and absent means the fused order stands — which is what every
+   * similarity figure recorded so far was measured against. See core/rerank.
+   */
+  rerank?: Reranker;
 }
 
 export class RetrievalError extends IlmiError {
@@ -72,6 +80,16 @@ export class RetrievalError extends IlmiError {
 const CANDIDATES_PER_KIND = 20;
 
 const ALL_KINDS: VectorKind[] = ["question", "scenario", "matn", "summary"];
+
+/**
+ * How many citable candidates the reranker is given.
+ *
+ * Wider than the number returned, or reranking has nothing to reorder; narrow
+ * enough that one request stays inside the model's window and inside a
+ * latency anyone would accept. Twenty is where the published gains were
+ * measured and where the cost is still a fraction of a cent.
+ */
+const RERANK_CANDIDATES = 20;
 
 export function createRetriever(deps: RetrieverDeps): Retriever {
   return {
@@ -105,19 +123,25 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
         fused.slice(0, query.limit * 3).map((f) => f.hadithId),
       );
 
-      const results: RetrievedHadith[] = [];
+      // Gated BEFORE reranking, deliberately. Reranking is a paid network call
+      // and a narration that cannot be cited must not be in the answer at any
+      // rank — so there is no reason to pay to order it, and every reason not
+      // to let it occupy one of the slots the reranker is choosing between.
+      const citable: { hit: FusedHit; node: HadithNode }[] = [];
       for (const hit of fused) {
-        if (results.length >= query.limit) break;
         const node = hydrated.get(hit.hadithId);
         if (!node) continue;
-
-        const verdict = gate(node);
-        if (!verdict.ok) continue;
-
-        results.push(toRetrieved(hit, node));
+        if (!gate(node).ok) continue;
+        citable.push({ hit, node });
+        if (citable.length >= RERANK_CANDIDATES) break;
       }
 
-      return { hadiths: results, steps: [] };
+      const ordered = deps.rerank ? await rerankCitable(deps.rerank, text, citable) : citable;
+
+      return {
+        hadiths: ordered.slice(0, query.limit).map(({ hit, node }) => toRetrieved(hit, node)),
+        steps: [],
+      };
     },
   };
 }
@@ -181,6 +205,47 @@ function gate(node: HadithNode): { ok: true } | { ok: false; why: string } {
 /* ────────────────────────────────────────────────────────────────────────────
  * Graph access
  * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Reorder by relevance, keeping anything the reranker did not mention.
+ *
+ * A reranker that silently drops candidates would turn a transport hiccup into
+ * missing evidence, so unscored candidates are kept in their fused order
+ * BEHIND the scored ones. And a failed rerank is not a failed answer: the
+ * fused order is a perfectly serviceable fallback, and losing the whole
+ * response because the reordering step was unavailable would be a worse
+ * outcome than an answer ordered slightly less well.
+ */
+async function rerankCitable(
+  reranker: Reranker,
+  question: string,
+  citable: readonly { hit: FusedHit; node: HadithNode }[],
+): Promise<{ hit: FusedHit; node: HadithNode }[]> {
+  if (citable.length <= 1) return [...citable];
+
+  let scores: Map<string, number>;
+  try {
+    const results = await reranker.rerank(
+      question,
+      // The matched text, not the narration. The reranker should judge what
+      // actually caused the hit — a generated question, a scenario — because
+      // that is the thing claiming to answer the question.
+      citable.map(({ hit }) => ({ id: hit.hadithId, text: hit.bestText })),
+    );
+    scores = new Map(results.map((r) => [r.id, r.relevance]));
+  } catch {
+    return [...citable];
+  }
+
+  return [...citable].sort((a, b) => {
+    const sa = scores.get(a.hit.hadithId);
+    const sb = scores.get(b.hit.hadithId);
+    if (sa === undefined && sb === undefined) return 0;
+    if (sa === undefined) return 1;
+    if (sb === undefined) return -1;
+    return sb - sa;
+  });
+}
 
 /** Load the narrations behind a set of ids, in one query. */
 async function hydrate(

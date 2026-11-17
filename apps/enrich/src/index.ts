@@ -167,11 +167,19 @@ try {
     });
     if (rows.length === 0) break;
 
-    // Every row already tried this run means the remainder are all failing,
-    // and another page would be the same page. Stop rather than spin.
+    // Every row already tried this run means another page would be the same
+    // page, so stop rather than spin.
+    //
+    // Two different situations reach here and the message must not conflate
+    // them. Normally it means the remainder are failing. Under ENRICH_FORCE it
+    // means the opposite — selection ignores the version marker, so a narration
+    // that was just enriched successfully is selected again forever, and this
+    // guard is the only thing that ends the run.
     const fresh = rows.filter((r) => !attempted.has(r.hadithId));
     if (fresh.length === 0) {
-      log("warn", "stopping: every remaining narration already failed this run", {
+      log(env.ENRICH_FORCE ? "info" : "warn", env.ENRICH_FORCE
+        ? "stopping: every selected narration has been processed this run"
+        : "stopping: every remaining narration already failed this run", {
         enriched,
         failed,
       });
