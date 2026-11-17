@@ -10,7 +10,7 @@ export default defineConfig({
       // The API is a different origin in production; proxying in development
       // keeps the client's fetch paths identical in both, so nothing has to
       // branch on environment.
-      "/v1": { target: "http://localhost:3000", changeOrigin: true },
+      "/v1": { target: process.env.ILMI_API ?? "http://localhost:3000", changeOrigin: true },
     },
   },
 });

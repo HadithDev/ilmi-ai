@@ -4,7 +4,12 @@
     {
       "name": "web",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "--cwd", "apps/web", "dev"],
+      "runtimeArgs": [
+        "run",
+        "--filter",
+        "@ilmi/web",
+        "dev"
+      ],
       "port": 5173
     }
   ]

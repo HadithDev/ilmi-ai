@@ -1,73 +1,44 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Loader2, Search } from "lucide-react";
 import type { CollectionHolding, LibraryResponse } from "@ilmi/contracts";
 import { getLibrary } from "../lib/api";
+import { Spine, pigmentFor } from "../components/Spine";
 
 /**
  * The library, as a shelf.
  *
- * Every number here is counted from the graph at request time. Nothing is
- * aspirational: a collection appears because narrations from it are present
- * and can be retrieved, not because we intend to add it. A shelf showing books
- * we hope to hold would be the single most dishonest surface in the product —
- * it is the page a reader consults to decide what the answers rest on.
- *
- * ── Why the spines are sized ───────────────────────────────────────────────
- * Spine WIDTH encodes how many narrations the collection has, and the FILL
- * encodes how many of those are enriched and therefore reachable by
- * retrieval. So a half-ingested book looks half-ingested from across the room,
- * and nobody has to read a number to see it. This is the same inversion the
- * tokens describe: the interface recedes, the corpus is what has presence.
+ * Every number is counted from the graph at request time. Nothing here is
+ * aspirational: a collection appears because its narrations are present and
+ * retrievable, not because we intend to add it. This is the page a reader
+ * consults to decide what the answers rest on, so a shelf showing books we
+ * hoped to hold would be the single most dishonest surface in the product.
  */
-
-/**
- * Spine colours, drawn from the manuscript palette rather than picked for
- * variety: iron-gall, malachite, ochre, indigo, madder, verdigris. Assigned
- * deterministically by name so a collection keeps its colour between visits —
- * a shelf that reshuffles its colours is a shelf you cannot learn.
- */
-const PIGMENTS = [
-  { spine: "#2b3b37", edge: "#3f5f53", ink: "#cfe0d8" },
-  { spine: "#3a3326", edge: "#5c4f36", ink: "#e8dcc2" },
-  { spine: "#2a3340", edge: "#3d4c60", ink: "#d2dcea" },
-  { spine: "#3b2a26", edge: "#5a3a31", ink: "#ecd3c9" },
-  { spine: "#26332e", edge: "#364b42", ink: "#cfe3d9" },
-  { spine: "#332a38", edge: "#4a3c52", ink: "#e0d2e8" },
-] as const;
-
-function pigment(name: string) {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return PIGMENTS[h % PIGMENTS.length]!;
-}
-
-/** Spine width in px, compressed so one large collection cannot crush the rest. */
-function spineWidth(count: number, max: number): number {
-  if (max <= 0) return 34;
-  const t = Math.sqrt(count / max); // sqrt, so small books stay legible
-  return Math.round(34 + t * 34);
-}
-
-function spineHeight(count: number, max: number): number {
-  if (max <= 0) return 220;
-  const t = Math.sqrt(count / max);
-  return Math.round(190 + t * 70);
-}
-
 export function Sources({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<LibraryResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     getLibrary()
       .then(setData)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not load the library"));
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : "Could not load the library"),
+      );
   }, []);
 
-  const collections = data?.collections ?? [];
-  const max = collections.reduce((m, c) => Math.max(m, c.hadithCount), 0);
-  const active = collections.find((c) => c.name === hovered) ?? null;
+  const all = data?.collections ?? [];
+  const max = all.reduce((m, c) => Math.max(m, c.hadithCount), 0);
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? all.filter((c) => c.name.toLowerCase().includes(q)) : all;
+  }, [all, query]);
+
+  // Hover wins over selection, so moving along the shelf always previews the
+  // volume under the cursor rather than arguing with an earlier click.
+  const shown = all.find((c) => c.name === (hovered ?? selected)) ?? null;
 
   return (
     <div className="min-h-dvh bg-ground text-ink">
@@ -82,85 +53,117 @@ export function Sources({ onBack }: { onBack: () => void }) {
         </button>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 pt-16 pb-24">
-        <p className="font-mono text-[0.6875rem] tracking-widest text-accent uppercase">Sources</p>
-        <h1 className="mt-4 font-reading text-3xl leading-tight text-ink">The Ilmi library</h1>
-        <p className="mt-4 max-w-[58ch] leading-relaxed text-ink-muted">
-          Every answer Ilmi gives is built only from what is on this shelf, and cites the narration
-          it came from. Nothing here is aspirational — these are counted from the corpus itself at
-          the moment you loaded this page.
-        </p>
+      <main className="mx-auto max-w-5xl px-6 pt-16 pb-28">
+        <div className="text-center">
+          <h1 className="font-reading text-3xl leading-tight text-ink">The Ilmi library</h1>
+          <p className="mx-auto mt-3 max-w-[46ch] leading-relaxed text-ink-muted">
+            Every answer is built only from what is on this shelf, and cites the narration it came
+            from. These are counted from the corpus itself, not from a list of intentions.
+          </p>
+        </div>
 
         {error && (
-          <p className="mt-10 rounded border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+          <p className="mx-auto mt-12 max-w-md rounded border border-line bg-surface px-4 py-3 text-center text-sm text-ink-muted">
             {error}
           </p>
         )}
 
         {!data && !error && (
-          <div className="mt-20 grid place-items-center">
+          <div className="mt-24 grid place-items-center">
             <Loader2 className="size-5 animate-spin text-ink-faint" aria-label="Loading" />
           </div>
         )}
 
-        {data && (
+        {data && all.length === 0 && (
+          <p className="mx-auto mt-16 max-w-lg rounded border border-line bg-surface px-5 py-6 text-center text-ink-muted">
+            The shelf is empty. Nothing has been ingested, so Ilmi cannot answer from anything —
+            and will say so rather than answering from memory.
+          </p>
+        )}
+
+        {data && all.length > 0 && (
           <>
+            <label className="relative mx-auto mt-10 block max-w-md">
+              <Search
+                className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+                aria-hidden
+              />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search collections"
+                className="w-full rounded-full border border-line bg-surface py-2.5 ps-10 pe-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent-dim focus:outline-none"
+              />
+            </label>
+
+            {/* ── The shelf ───────────────────────────────────────────────── */}
+            <section className="mt-16" aria-label="Collections">
+              <div
+                className="flex items-end justify-center gap-[3px]"
+                style={{ minHeight: 300 }}
+                onMouseLeave={() => setHovered(null)}
+              >
+                {matches.map((c) => (
+                  <Spine
+                    key={c.name}
+                    holding={c}
+                    max={max}
+                    raised={(hovered ?? selected) === c.name}
+                    onHover={() => setHovered(c.name)}
+                    onSelect={() => setSelected(c.name)}
+                  />
+                ))}
+              </div>
+
+              {/* The board. Wider than the books, a hairline rather than
+                  furniture — the volumes should be the only solid things. */}
+              <div className="mx-auto h-px w-full max-w-lg bg-line-strong" />
+              <div
+                aria-hidden
+                className="mx-auto h-6 w-full max-w-lg"
+                style={{
+                  background:
+                    "linear-gradient(to bottom, rgba(0,0,0,0.45), rgba(0,0,0,0))",
+                }}
+              />
+
+              {/* Reserved height: the caption appearing must not shift the
+                  shelf, which would make hovering feel unstable. */}
+              <div className="grid h-16 place-items-center text-center">
+                {shown ? (
+                  <div>
+                    <p className="font-reading text-lg text-scripture">{shown.name}</p>
+                    <p className="mt-1 font-mono text-[0.6875rem] tracking-wider text-ink-faint">
+                      {shown.hadithCount.toLocaleString()} ahadith ·{" "}
+                      {shown.translationCount.toLocaleString()} translations ·{" "}
+                      {shown.enrichedCount.toLocaleString()} searchable
+                    </p>
+                  </div>
+                ) : (
+                  <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+                    Hover a volume
+                  </p>
+                )}
+              </div>
+            </section>
+
             <Totals totals={data.totals} />
 
-            {collections.length === 0 ? (
-              <p className="mt-16 rounded border border-line bg-surface px-5 py-6 text-ink-muted">
-                The shelf is empty. No narrations have been ingested yet, so Ilmi cannot answer
-                from anything — and will say so rather than answering from memory.
+            <section className="mt-14" aria-label="Holdings">
+              <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+                Browse · {matches.length} of {all.length}
               </p>
-            ) : (
-              <>
-                {/* The shelf */}
-                <div className="mt-20 select-none">
-                  <div
-                    className="flex items-end justify-center gap-[3px]"
-                    style={{ minHeight: 280 }}
-                    onMouseLeave={() => setHovered(null)}
-                  >
-                    {collections.map((c) => (
-                      <Spine
-                        key={c.name}
-                        holding={c}
-                        max={max}
-                        raised={hovered === c.name}
-                        onHover={() => setHovered(c.name)}
-                      />
-                    ))}
-                  </div>
+              <ul className="mt-4 divide-y divide-line overflow-hidden rounded border border-line">
+                {matches.map((c, i) => (
+                  <HoldingRow key={c.name} index={i + 1} holding={c} />
+                ))}
+              </ul>
+            </section>
 
-                  {/* The shelf board itself — a hairline, not furniture. */}
-                  <div className="mx-auto h-px max-w-xl bg-line-strong" />
-
-                  {/* Reserved height: the caption appearing must not shift the
-                      shelf upward, which would make hovering feel unstable. */}
-                  <div className="mt-5 grid h-12 place-items-center text-center">
-                    {active ? (
-                      <div>
-                        <p className="font-reading text-lg text-scripture">{active.name}</p>
-                        <p className="mt-1 font-mono text-[0.6875rem] tracking-wider text-ink-faint">
-                          {active.hadithCount.toLocaleString()} ahadith ·{" "}
-                          {active.translationCount.toLocaleString()} translations
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="font-mono text-[0.6875rem] tracking-widest text-ink-faint uppercase">
-                        Hover a volume
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-20 space-y-3">
-                  {collections.map((c) => (
-                    <HoldingCard key={c.name} holding={c} />
-                  ))}
-                </div>
-              </>
-            )}
+            <p className="mt-10 text-center text-xs text-ink-faint">
+              Collections are added as they pass verification upstream. What is not on this shelf
+              cannot be cited, and Ilmi will decline rather than answer without it.
+            </p>
           </>
         )}
       </main>
@@ -176,9 +179,9 @@ function Totals({ totals }: { totals: LibraryResponse["totals"] }) {
     { label: "Searchable", value: totals.enriched },
   ];
   return (
-    <dl className="mt-12 grid grid-cols-2 gap-px overflow-hidden rounded border border-line bg-line sm:grid-cols-4">
+    <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded border border-line bg-line sm:grid-cols-4">
       {items.map((i) => (
-        <div key={i.label} className="bg-surface px-5 py-4">
+        <div key={i.label} className="bg-surface px-5 py-4 text-center">
           <dd className="font-reading text-2xl text-ink">{i.value.toLocaleString()}</dd>
           <dt className="mt-1 font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
             {i.label}
@@ -189,98 +192,43 @@ function Totals({ totals }: { totals: LibraryResponse["totals"] }) {
   );
 }
 
-function Spine({
-  holding,
-  max,
-  raised,
-  onHover,
-}: {
-  holding: CollectionHolding;
-  max: number;
-  raised: boolean;
-  onHover: () => void;
-}) {
-  const p = pigment(holding.name);
-  const w = spineWidth(holding.hadithCount, max);
-  const h = spineHeight(holding.hadithCount, max);
-  // The portion of this collection that retrieval can actually reach.
-  const reach = holding.hadithCount > 0 ? holding.enrichedCount / holding.hadithCount : 0;
+function HoldingRow({ holding, index }: { holding: CollectionHolding; index: number }) {
+  const p = pigmentFor(holding.name);
+  const partial = holding.hadithCount > 0 && holding.enrichedCount < holding.hadithCount;
 
   return (
-    <button
-      type="button"
-      onMouseEnter={onHover}
-      onFocus={onHover}
-      aria-label={`${holding.name}, ${holding.hadithCount} ahadith`}
-      className="relative overflow-hidden rounded-t-[2px] transition-transform duration-200 ease-out focus:outline-none"
-      style={{
-        width: w,
-        height: h,
-        background: p.spine,
-        borderInlineStart: `1px solid ${p.edge}`,
-        borderInlineEnd: `1px solid ${p.edge}`,
-        borderTop: `1px solid ${p.edge}`,
-        transform: raised ? "translateY(-14px)" : "none",
-      }}
-    >
-      {/* Enriched fill: how much of this volume is reachable by retrieval.
-          Drawn from the bottom, like ink settling. */}
+    <li className="flex flex-wrap items-center gap-x-5 gap-y-2 bg-surface px-5 py-4">
+      <span className="font-mono text-[0.625rem] text-ink-faint tabular-nums">
+        {String(index).padStart(2, "0")}
+      </span>
       <span
         aria-hidden
-        className="absolute inset-x-0 bottom-0"
-        style={{ height: `${reach * 100}%`, background: p.edge, opacity: 0.45 }}
+        className="h-7 w-[5px] shrink-0 rounded-[1px]"
+        style={{ background: p.lip }}
       />
-      <span
-        className="absolute inset-0 grid place-items-center"
-        style={{ color: p.ink }}
-      >
-        <span
-          className="font-reading text-[0.8125rem] whitespace-nowrap"
-          style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-        >
-          {holding.name}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-function HoldingCard({ holding }: { holding: CollectionHolding }) {
-  const reachable = holding.hadithCount > 0 && holding.enrichedCount < holding.hadithCount;
-  return (
-    <div className="rounded border border-line bg-surface px-5 py-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="font-reading text-lg text-scripture">{holding.name}</h2>
-        <p className="font-mono text-[0.6875rem] tracking-wider text-ink-faint">
-          {holding.hadithCount.toLocaleString()} ahadith
+      <div className="min-w-0 flex-1">
+        <p className="font-reading text-base text-scripture">{holding.name}</p>
+        <p className="mt-0.5 font-mono text-[0.625rem] tracking-wider text-ink-faint">
+          AR {holding.byLanguage.ar.toLocaleString()} · EN {holding.byLanguage.en.toLocaleString()}{" "}
+          · UR {holding.byLanguage.ur.toLocaleString()}
+          {holding.chapterCount > 0 && ` · ${holding.chapterCount} kitabs`}
         </p>
       </div>
-
-      <dl className="mt-3 flex flex-wrap gap-x-7 gap-y-1 font-mono text-[0.6875rem] text-ink-faint">
-        <Stat label="Arabic" value={holding.byLanguage.ar} />
-        <Stat label="English" value={holding.byLanguage.en} />
-        <Stat label="Urdu" value={holding.byLanguage.ur} />
-        {holding.chapterCount > 0 && <Stat label="Kitabs" value={holding.chapterCount} />}
-      </dl>
-
-      {reachable && (
-        // Stated rather than hidden: a narration without embeddings is in the
-        // graph and cannot be retrieved, so the total alone would promise more
-        // than the system can answer from.
-        <p className="mt-3 text-xs text-ink-muted">
-          {holding.enrichedCount.toLocaleString()} of {holding.hadithCount.toLocaleString()} are
-          searchable so far — the rest are loaded but not yet indexed, and cannot be cited.
+      <div className="text-end">
+        <p className="font-reading text-lg text-ink">{holding.hadithCount.toLocaleString()}</p>
+        <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+          ahadith
+        </p>
+      </div>
+      {partial && (
+        // Stated, never hidden: a narration without embeddings is in the graph
+        // and cannot be retrieved, so the total alone promises more than the
+        // system can answer from.
+        <p className="w-full text-xs text-ink-muted">
+          {holding.enrichedCount.toLocaleString()} of {holding.hadithCount.toLocaleString()}{" "}
+          searchable — the rest are loaded but not indexed, and cannot be cited yet.
         </p>
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="flex gap-2">
-      <dt className="tracking-widest uppercase">{label}</dt>
-      <dd className="text-ink-muted">{value.toLocaleString()}</dd>
-    </div>
+    </li>
   );
 }
