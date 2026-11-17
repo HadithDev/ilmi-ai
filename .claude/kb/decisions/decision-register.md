@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-11-15
+updated: 2026-11-17
 ---
 
 # Decision register
@@ -20,6 +20,7 @@ advocacy, not a decision record.
 | [[adr-008-provider-port]] | One provider port for chat and embeddings, with `LLM_PROVIDER` | Directness · provider-specific features · a single known-good path | **implemented** |
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size | Uniformity · recall on books · a simpler worker | **implemented** |
 | [[adr-010-book-scoped-enrichment]] | Enrichment is book-scoped, triggered by `book.sync_completed` | Freshness for a trickle · producer simplicity · statelessness | accepted · **not built** (A5) |
+| **Vectors leave the graph for pgvector** | Neo4j's 1 GB page cache breaks at ONE collection: Bukhari alone is ~208k vectors. Split behind a port; graph keeps what a citation is made of | A dedicated store would scale two orders further; vectors and narrations can now disagree | [[adr-011-vector-store-split]] |
 
 ## Open questions, not yet decided
 

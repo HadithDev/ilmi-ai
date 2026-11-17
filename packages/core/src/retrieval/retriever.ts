@@ -19,7 +19,7 @@ import {
 } from "@ilmi/contracts";
 import { IlmiError } from "../errors.ts";
 import type { GraphClient } from "../graph/driver.ts";
-import { VECTOR_INDEX_NAMES } from "../graph/schema.ts";
+import type { VectorStore } from "../vectors/types.ts";
 import { fuse, type FusedHit, type KindHit } from "./fuse.ts";
 import {
   RETRIEVAL_GRADE_FILTER,
@@ -30,7 +30,22 @@ import {
 } from "./types.ts";
 
 export interface RetrieverDeps {
+  /**
+   * The graph, for hydration and the gate.
+   *
+   * Still required after vectors moved out: a match is an identifier, and
+   * everything that makes it citable — grade, tier, rung, kitab, narrators —
+   * lives here. A vector store answers "what is similar"; this answers "what
+   * is this, and may it be cited".
+   */
   graph: GraphClient;
+  /**
+   * Where the vectors are.
+   *
+   * A port, because the answer changes: Neo4j today, Postgres next, something
+   * built for the job when books arrive. Retrieval never learns which.
+   */
+  vectors: VectorStore;
   /**
    * Turns query text into a vector.
    *
@@ -72,7 +87,10 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
       // between them, and the slowest determines latency either way.
       const lists = Object.fromEntries(
         await Promise.all(
-          ALL_KINDS.map(async (kind) => [kind, await searchKind(deps.graph, kind, vector)] as const),
+          ALL_KINDS.map(
+            async (kind) =>
+              [kind, await deps.vectors.search(kind, vector, CANDIDATES_PER_KIND)] as const,
+          ),
         ),
       ) as Partial<Record<VectorKind, KindHit[]>>;
 
@@ -163,41 +181,6 @@ function gate(node: HadithNode): { ok: true } | { ok: false; why: string } {
 /* ────────────────────────────────────────────────────────────────────────────
  * Graph access
  * ────────────────────────────────────────────────────────────────────────── */
-
-/**
- * Search one vector index.
- *
- * Language is deliberately NOT filtered. Cross-lingual matching is the whole
- * reason for one shared embedding space — an English question matching an
- * Urdu generated question is the feature, not a leak. Measured: the English of
- * a narration against its own Arabic scores 0.829.
- */
-async function searchKind(
-  graph: GraphClient,
-  kind: VectorKind,
-  vector: number[],
-): Promise<KindHit[]> {
-  const rows = await graph.read<{
-    hadithId: string;
-    language: string;
-    similarity: number;
-    text: string;
-  }>(
-    `
-    CALL db.index.vector.queryNodes($index, toInteger($k), $vector)
-      YIELD node, score
-    MATCH (h:Hadith)-[:HAS_EMBEDDING]->(node)
-    RETURN h.hadithId   AS hadithId,
-           node.language AS language,
-           score         AS similarity,
-           node.text     AS text
-    ORDER BY score DESC
-    `,
-    { index: VECTOR_INDEX_NAMES[kind], k: CANDIDATES_PER_KIND, vector },
-  );
-
-  return rows.map((r) => ({ ...r, kind }));
-}
 
 /** Load the narrations behind a set of ids, in one query. */
 async function hydrate(

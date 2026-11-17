@@ -43,6 +43,10 @@
         {
           "name": "ENRICH_CONCURRENCY",
           "value": "6"
+        },
+        {
+          "name": "VECTOR_STORE",
+          "value": "pgvector"
         }
       ],
       "secrets": [
@@ -53,6 +57,10 @@
         {
           "name": "OPENROUTER_API_KEY",
           "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:OPENROUTER_API_KEY::"
+        },
+        {
+          "name": "DATABASE_URL",
+          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:DATABASE_URL::"
         }
       ],
       "logConfiguration": {

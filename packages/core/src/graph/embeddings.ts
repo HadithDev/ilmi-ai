@@ -230,7 +230,7 @@ export async function recordEnrichment(
  * narration — not to resist collision attacks. A cryptographic hash would be
  * 64 characters of key for no benefit.
  */
-function fnv1a(text: string): string {
+export function fnv1a(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
     hash ^= text.charCodeAt(i);

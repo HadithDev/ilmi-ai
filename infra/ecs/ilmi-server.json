@@ -62,6 +62,10 @@
         {
           "name": "EMBEDDING_MODEL",
           "value": "baai/bge-m3"
+        },
+        {
+          "name": "VECTOR_STORE",
+          "value": "pgvector"
         }
       ],
       "secrets": [

@@ -34,6 +34,7 @@ does not serve the current phase does not go in.
 | [[ingestion]] | How a book gets from upstream into the graph |
 | [[enrichment]] | How embeddings are generated and stored, and why 30 per narration |
 | [[retrieval]] | How a question finds its evidence |
+| [[library]] | What the corpus holds, and the page that shows it |
 | [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
 
 ## Delivery
@@ -66,6 +67,7 @@ does not serve the current phase does not go in.
 | [[adr-008-provider-port]] | One provider port for chat and embeddings |
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size |
 | [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event |
+| [[adr-011-vector-store-split]] | Vectors move to pgvector; the graph keeps what a citation is made of |
 
 ## Related
 

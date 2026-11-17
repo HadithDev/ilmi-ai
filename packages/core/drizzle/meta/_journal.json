@@ -15,6 +15,13 @@
       "when": 1787380748067,
       "tag": "0001_red_husk",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794943967897,
+      "tag": "0002_hadith_embeddings",
+      "breakpoints": true
     }
   ]
 }

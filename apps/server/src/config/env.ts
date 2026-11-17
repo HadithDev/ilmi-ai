@@ -44,6 +44,17 @@ const EnvSchema = z.object({
    * nothing errors — retrieval just returns the wrong narrations.
    */
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
+
+  /**
+   * Where the vectors are.
+   *
+   * Defaults to Postgres. Neo4j stays selectable for local work, but it does
+   * not survive a single collection — see core/vectors/provider.ts. Changing
+   * this does NOT move any data: the new store is empty until the corpus is
+   * re-embedded into it, and a search against an empty store returns nothing
+   * while reporting perfect health.
+   */
+  VECTOR_STORE: z.enum(["neo4j", "pgvector"]).default("pgvector"),
   /**
    * Only for `LLM_PROVIDER=anthropic`, which nothing uses.
    *

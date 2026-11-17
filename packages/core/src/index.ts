@@ -17,3 +17,4 @@ export * from "./enrichment/index.ts";
 export * from "./llm/index.ts";
 export * from "./retrieval/index.ts";
 export * from "./agent/index.ts";
+export * from "./vectors/index.ts";

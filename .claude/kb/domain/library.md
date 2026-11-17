@@ -43,8 +43,8 @@ whole reason the field exists.
 
 `apps/web/src/routes/Sources.tsx`. Spine **width** encodes narration count (square-rooted, so a
 large collection cannot crush the rest), **fill** encodes the enriched fraction. A half-ingested
-book therefore looks half-ingested without reading a number — the same inversion
-[[../../packages/ui/src/styles/tokens.css]] describes, where the interface recedes and the corpus
+book therefore looks half-ingested without reading a number — the same inversion the design
+tokens describe (`packages/ui/src/styles/tokens.css`), where the interface recedes and the corpus
 has presence.
 
 Colours are assigned deterministically by name from a manuscript palette, so a collection keeps its
@@ -57,4 +57,4 @@ handling rather than a router: there is one extra path, and the server already s
 for any non-API path. The moment a conversation needs its own URL, that stops being enough.
 
 ## Related
-[[retrieval]] · [[enrichment]] · [[../quality/known-issues]]
+[[retrieval]] · [[enrichment]] · [[known-issues]]

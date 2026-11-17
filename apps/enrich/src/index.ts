@@ -19,7 +19,6 @@
 
 import {
   applySchema,
-  clearEmbeddings,
   createGraphClient,
   createModelClient,
   createOpenRouterEmbeddings,
@@ -27,9 +26,11 @@ import {
   ENRICHMENT_VERSION,
   hadithNeedingEnrichment,
   recordEnrichment,
-  writeEmbeddings,
-  type EmbeddedUnit,
+  createDb,
+  createVectorStore,
+  type StoredVector,
 } from "@ilmi/core";
+import { HadithId } from "@ilmi/contracts";
 import { loadEnv } from "./config.ts";
 
 const env = loadEnv();
@@ -59,6 +60,20 @@ const embedder = createOpenRouterEmbeddings({
 
 await graph.ping();
 await applySchema(graph);
+
+// Vectors go to the store the SERVER reads from. A mismatch here fills one
+// store while retrieval queries another, and both report success the whole
+// time — so the config refuses to boot without what the chosen store needs.
+const pg =
+  env.VECTOR_STORE === "pgvector" ? createDb({ url: env.DATABASE_URL!, maxConnections: 4 }) : null;
+const vectorStore = createVectorStore({
+  kind: env.VECTOR_STORE,
+  graph,
+  // Only reached when the kind is pgvector, which the config has already
+  // proven carries a DATABASE_URL.
+  db: pg?.db as never,
+});
+log("info", "vector store selected", { store: vectorStore.name });
 
 log("info", "enrichment worker started", {
   version: ENRICHMENT_VERSION,
@@ -116,19 +131,19 @@ async function one(row: Awaited<ReturnType<typeof hadithNeedingEnrichment>>[numb
   // A re-derivation must not leave the previous version's vectors in place: a
   // stale generated question is still a perfectly good match and would keep
   // being returned alongside the new ones.
-  await clearEmbeddings(graph, row.hadithId);
+  await vectorStore.clear(HadithId.parse(row.hadithId));
 
   const texts = result.units.map((u) => u.text);
   const vecs = await embedder.embed(texts, { role: "document" });
 
-  const embedded: EmbeddedUnit[] = result.units.map((unit, i) => ({
+  const embedded: StoredVector[] = result.units.map((unit, i) => ({
     ...unit,
     vector: vecs[i]!,
     model: embedder.model,
     enrichmentVersion: result.stored.enrichmentVersion,
   }));
 
-  const written = await writeEmbeddings(graph, embedded);
+  const written = await vectorStore.write(embedded);
   await recordEnrichment(graph, row.hadithId, result.stored);
 
   vectors += written.written;
@@ -194,4 +209,5 @@ try {
   });
 } finally {
   await graph.close();
+  if (pg) await pg.close();
 }

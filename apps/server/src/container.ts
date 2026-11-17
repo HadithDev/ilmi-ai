@@ -17,6 +17,7 @@ import {
   createModelClient,
   createOpenRouterEmbeddings,
   createRetriever,
+  createVectorStore,
   type Agent,
   type Database,
   type GraphClient,
@@ -65,8 +66,13 @@ export function createContainer(env: Env): Container {
     model: env.EMBEDDING_MODEL,
   });
 
+  // Vectors live outside the graph. The graph still answers what a narration
+  // IS; this answers what is similar to a question. See core/vectors.
+  const vectors = createVectorStore({ kind: env.VECTOR_STORE, graph, db });
+
   const retriever = createRetriever({
     graph,
+    vectors,
     embed: async (text, role) => {
       const [vector] = await embedder.embed([text], { role });
       return vector!;
