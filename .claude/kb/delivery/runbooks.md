@@ -83,3 +83,31 @@ Work down this list before suspecting the data. Every item here has actually hap
 
 ## Related
 [[local-dev]] · [[ingestion]] · [[known-issues]]
+
+## Reach the deployed Postgres, or make an account
+
+There is no sign-up route, so an operator creates accounts. The database is private to the VPC, so
+both need the upstream tunnel:
+
+```
+cd ../hadith_collection_backend && ./scripts/ops/db-tunnel.sh hadith
+```
+
+That forwards `localhost:5433` to `hadith-prod-pg`. Ilmi's own database is `ilmi` on the **same**
+instance, so the same tunnel reaches it.
+
+**`DB_TUNNEL=1` is required.** `createDb` treats loopback as a local container and disables TLS,
+reasoning that a loopback socket cannot cross a network. Through a tunnel the far end is RDS, which
+has no non-TLS rule for the bastion's address — so without it you get `28000 ClientAuthentication`
+**on the first query, not at connect**, because the pool is lazy. It reads exactly like a wrong
+password.
+
+```
+DB_TUNNEL=1 DATABASE_URL='postgres://root:<pw>@localhost:5433/ilmi' \
+  bun run scripts/create-account.ts someone@example.com
+```
+
+The password is generated and printed once. `ILMI_PASSWORD` sets your own (16 chars minimum);
+`ILMI_RESET=1` rotates an existing account's, which is opt-in because the interface has **no
+password-change route** — without it a generated password is permanent. A reset leaves existing
+sessions valid: sessions are rows, not derived from the password.

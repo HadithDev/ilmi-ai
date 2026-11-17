@@ -44,6 +44,24 @@ export function isLoopback(url: string): boolean {
   }
 }
 
+/**
+ * Is this loopback address actually a tunnel to a remote database?
+ *
+ * The loopback exemption below reasons that a local address cannot be reached
+ * across a network. True of the socket, and false of what is on the far end of
+ * it: `scripts/ops/db-tunnel.sh` forwards localhost to the private RDS
+ * instance, and RDS has no non-TLS rule for the bastion's address. So the
+ * exemption produces an authentication failure — surfaced on the first query
+ * rather than at connect, because the pool is lazy, and reported as
+ * `28000 ClientAuthentication`, which reads as a wrong password.
+ *
+ * Opt-in, because it cannot be detected: a tunnelled port and a local
+ * container are indistinguishable from inside the process.
+ */
+function isTunnelled(): boolean {
+  return process.env.DB_TUNNEL === "1";
+}
+
 export function createDb(config: DbConfig) {
   const sql = postgres(config.url, {
     max: config.maxConnections ?? 10,
@@ -53,8 +71,14 @@ export function createDb(config: DbConfig) {
     //
     // A local Postgres container has no TLS at all, so requiring it would make
     // development impossible. The exemption is limited to loopback, which
-    // cannot be reached across a network.
-    ssl: isLoopback(config.url) ? false : "require",
+    // cannot be reached across a network — unless it is a tunnel, which no
+    // amount of inspection can tell apart, hence `DB_TUNNEL`.
+    //
+    // `"require"` encrypts without verifying the hostname. Through a port
+    // forward the certificate is issued for the RDS endpoint and the client
+    // connected to localhost, so verification CANNOT succeed; the SSH hop
+    // provides the authentication instead.
+    ssl: isLoopback(config.url) && !isTunnelled() ? false : "require",
     idle_timeout: 30,
     connect_timeout: 10,
   });
