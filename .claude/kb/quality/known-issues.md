@@ -92,6 +92,20 @@ follow-up saying "it" has no referent.
 
 ## Medium
 
+### A rolling deploy serves half the asset requests from the old task
+Vite emits content-hashed filenames and ECS keeps both tasks registered while a deployment rolls.
+The browser fetches the **new** `index.html`, asks for the **new** hashed stylesheet, and the load
+balancer routes that request to the **old** task, which does not have the file. Measured on the
+deployed site: three consecutive requests for the same stylesheet returned HTML, CSS, HTML.
+
+The fallback made it silent — a missing asset answered `200` with `index.html` under a `text/css`
+content type, so the page rendered **unstyled with no error anywhere**. `/assets` is now excluded
+from the SPA fallback, so it 404s honestly instead.
+
+The race itself remains: for the length of a rollout, some asset requests will 404 and a reload
+fixes them. Removing it properly means serving `/assets` from somewhere both task generations
+share — S3 behind the ALB, or a CDN — which is worth doing before anyone but us is using the site.
+
 ### A deploy never applies `infra/ecs/*.json`
 The `Register task definitions` step reads the **live** definition and swaps only the image:
 

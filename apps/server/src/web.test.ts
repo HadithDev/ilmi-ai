@@ -28,6 +28,20 @@ describe("isApiPath", () => {
     }
   });
 
+  it("never hands a hashed asset to the shell", () => {
+    // The deploy-window bug: during a rolling deploy the load balancer has
+    // both tasks registered, the browser asks the OLD one for the NEW
+    // stylesheet, and a fallback answered 200 with HTML labelled text/css —
+    // so the page rendered unstyled and nothing reported an error.
+    for (const path of [
+      "/assets/index-D1_A0hDc.js",
+      "/assets/index-vghRECAh.css",
+      "/assets/anything.woff2",
+    ]) {
+      expect(isApiPath(path)).toBe(true);
+    }
+  });
+
   it("leaves client routes to the shell", () => {
     for (const path of ["/", "/ask", "/c/abc", "/settings", "/about"]) {
       expect(isApiPath(path)).toBe(false);

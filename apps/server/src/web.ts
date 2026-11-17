@@ -26,18 +26,30 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./app.ts";
 
 /**
- * Path prefixes owned by the API.
+ * Paths the SPA fallback must never answer for.
  *
- * The SPA fallback must not answer for these. Each is registered before the
- * fallback, so a *matched* API route always wins — but an unmatched one under
- * a known prefix (`/v1/bogus`, a typo in a client call) would otherwise be
- * handed `index.html` with status 200. A JSON client receiving HTML and a
- * success code is a genuinely hard failure to read, so these keep their 404.
+ * The API prefixes are here because a *matched* route wins anyway, but an
+ * unmatched one under a known prefix (`/v1/bogus`, a typo in a client call)
+ * would otherwise be handed `index.html` with status 200 — and a JSON client
+ * receiving HTML with a success code is a genuinely hard failure to read.
+ *
+ * `/assets` is here for a sharper reason, found on the deployed site rather
+ * than by reasoning about it. Vite emits content-hashed filenames, and during
+ * a rolling deploy the load balancer has BOTH the old and the new task
+ * registered. The browser fetches the new index.html, asks for the new hashed
+ * stylesheet, and is routed to the old task, which does not have that file.
+ * With `/assets` falling back, that request answered **200 with HTML labelled
+ * `text/css`** — so the page rendered unstyled and nothing, anywhere, reported
+ * an error. Roughly half of asset requests did this for the whole rollout.
+ *
+ * A 404 does not fix the race; only the rollout finishing does. But it turns a
+ * silent wrong-content success into an honest failure that a reload clears,
+ * and one that appears in logs instead of looking like a CSS bug.
  */
-const API_PREFIXES = ["/v1", "/health", "/ready", "/channels"] as const;
+const NEVER_FALLBACK = ["/v1", "/health", "/ready", "/channels", "/assets"] as const;
 
 export function isApiPath(path: string): boolean {
-  return API_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+  return NEVER_FALLBACK.some((p) => path === p || path.startsWith(`${p}/`));
 }
 
 /**
