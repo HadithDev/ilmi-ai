@@ -35,16 +35,22 @@ if [ -z "$KEY" ]; then
 fi
 # No profile is not an error. `aws login` writes a [default] profile whose
 # session can be the most privileged identity on the machine, so demanding
-# --profile sends you looking for a name that does not exist. Fall through to
-# the default chain and say which identity is about to act.
-if [ -n "$PROFILE" ]; then
-  AWS_ARGS=(--profile "$PROFILE")
-else
-  AWS_ARGS=()
-fi
+# --profile sends you hunting for a name that was never configured. Fall
+# through to the default chain and say which identity is about to act.
+#
+# A function, not an array. macOS ships bash 3.2, where `set -u` treats the
+# expansion of an EMPTY array as an unbound variable — so `"${ARGS[@]}"` with
+# no profile aborts the script, and the abort gets misreported as missing
+# credentials. This has no empty-expansion case at all.
+aws_() {
+  if [ -n "$PROFILE" ]; then
+    command aws --profile "$PROFILE" "$@"
+  else
+    command aws "$@"
+  fi
+}
 
-WHO=$(aws "${AWS_ARGS[@]}" sts get-caller-identity --query Arn --output text 2>&1)
-if [ $? -ne 0 ]; then
+if ! WHO=$(aws_ sts get-caller-identity --query Arn --output text 2>&1); then
   echo "No usable AWS credentials${PROFILE:+ for profile '$PROFILE'}:" >&2
   echo "  $WHO" | head -2 >&2
   echo "Either run \`aws login\`, or pass a configured profile. Configured:" >&2
@@ -68,10 +74,10 @@ fi
 TMP=$(mktemp) || exit 1
 trap 'rm -f "$TMP" "$TMP.new"' EXIT
 
-aws "${AWS_ARGS[@]}" secretsmanager get-secret-value --region "$REGION" \
+aws_ secretsmanager get-secret-value --region "$REGION" \
   --secret-id "$SECRET" --query SecretString --output text > "$TMP" 2>"$TMP.err"
 if [ $? -ne 0 ] || [ ! -s "$TMP" ]; then
-  echo "Could not read $SECRET:" >&2
+  echo "Could not read $SECRET as $WHO:" >&2
   head -3 "$TMP.err" >&2
   rm -f "$TMP.err"
   exit 1
@@ -100,7 +106,7 @@ case "$ok" in
   *) echo "aborted, nothing written"; exit 1 ;;
 esac
 
-ver=$(aws "${AWS_ARGS[@]}" secretsmanager put-secret-value --region "$REGION" \
+ver=$(aws_ secretsmanager put-secret-value --region "$REGION" \
   --secret-id "$SECRET" --secret-string "file://$TMP.new" \
   --query VersionId --output text) || { echo "write failed" >&2; exit 1; }
 

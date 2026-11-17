@@ -25,16 +25,22 @@ SECRET="${ILMI_SECRET_ID:-ilmi/backend/secrets}"
 
 # No profile is not an error. `aws login` writes a [default] profile whose
 # session can be the most privileged identity on the machine, so demanding
-# --profile sends you looking for a name that does not exist. Fall through to
-# the default chain and say which identity is about to act.
-if [ -n "$PROFILE" ]; then
-  AWS_ARGS=(--profile "$PROFILE")
-else
-  AWS_ARGS=()
-fi
+# --profile sends you hunting for a name that was never configured. Fall
+# through to the default chain and say which identity is about to act.
+#
+# A function, not an array. macOS ships bash 3.2, where `set -u` treats the
+# expansion of an EMPTY array as an unbound variable — so `"${ARGS[@]}"` with
+# no profile aborts the script, and the abort gets misreported as missing
+# credentials. This has no empty-expansion case at all.
+aws_() {
+  if [ -n "$PROFILE" ]; then
+    command aws --profile "$PROFILE" "$@"
+  else
+    command aws "$@"
+  fi
+}
 
-WHO=$(aws "${AWS_ARGS[@]}" sts get-caller-identity --query Arn --output text 2>&1)
-if [ $? -ne 0 ]; then
+if ! WHO=$(aws_ sts get-caller-identity --query Arn --output text 2>&1); then
   echo "No usable AWS credentials${PROFILE:+ for profile '$PROFILE'}:" >&2
   echo "  $WHO" | head -2 >&2
   echo "Either run \`aws login\`, or pass a configured profile. Configured:" >&2
@@ -47,12 +53,12 @@ case "$WHO" in
           echo "      things this script does not intend. Prefer an admin IAM user." ;;
 esac
 
-json=$(aws "${AWS_ARGS[@]}" secretsmanager get-secret-value \
+json=$(aws_ secretsmanager get-secret-value \
   --region "$REGION" --secret-id "$SECRET" \
   --query SecretString --output text 2>&1)
 
 if [ $? -ne 0 ] || [ "${json:0:1}" != "{" ]; then
-  echo "Could not read $SECRET with profile '$PROFILE':" >&2
+  echo "Could not read $SECRET as $WHO:" >&2
   echo "$json" | head -3 >&2
   exit 1
 fi
