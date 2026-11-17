@@ -13,6 +13,7 @@ import { requestId } from "./middleware/request-id.ts";
 import { withSession } from "./middleware/auth.ts";
 import { errorHandler } from "./middleware/error.ts";
 import { registerRoutes } from "./routes/index.ts";
+import { mountWebClient } from "./web.ts";
 import type { Container } from "./container.ts";
 import type { AuthedUser } from "@ilmi/core";
 
@@ -65,6 +66,11 @@ export function createApp(container: Container) {
   app.use("*", withSession);
 
   registerRoutes(app);
+
+  // After the API routes, so a matched route always wins, and before
+  // `notFound`, which the static handler's `/*` would otherwise never reach.
+  // Absent in development — see `web.ts`.
+  mountWebClient(app, container.env.WEB_ROOT);
 
   app.onError(errorHandler);
   app.notFound((c) => c.json({ error: { code: "not_found", message: "No such route" } }, 404));

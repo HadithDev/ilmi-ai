@@ -28,8 +28,12 @@ COPY package.json bun.lock ./
 COPY apps/server/package.json        apps/server/
 COPY apps/ingest/package.json        apps/ingest/
 COPY apps/enrich/package.json        apps/enrich/
+COPY apps/web/package.json           apps/web/
+COPY apps/website/package.json       apps/website/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json      packages/core/
+COPY packages/ui/package.json        packages/ui/
+COPY eval/package.json               eval/
 RUN bun install --frozen-lockfile
 
 COPY . .
@@ -42,6 +46,14 @@ RUN bun build apps/server/src/index.ts            --target=bun --outfile=dist/se
  && bun build apps/enrich/src/index.ts            --target=bun --outfile=dist/enrich.js \
  && bun build packages/core/src/db/migrate.ts     --target=bun --outfile=dist/migrate.js
 
+# The browser client, served by the server from its own origin — `apps/web`
+# sets a RELATIVE API base on exactly that assumption, and until this stage
+# existed the assumption was false and `/` returned a JSON 404.
+#
+# Vite, not `bun build`: the client needs Tailwind's plugin, React's JSX
+# transform and hashed asset names, which the Vite config already sets up.
+RUN bun run --filter @ilmi/web build
+
 
 FROM oven/bun:1-alpine AS runtime
 WORKDIR /app
@@ -49,6 +61,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 COPY --from=build /app/dist ./dist
+
+# The client's static bundle. `WEB_ROOT` defaults to ./public, and the server
+# skips the mount when this is absent — so an image built without this stage
+# still serves the API rather than failing to boot.
+COPY --from=build /app/apps/web/dist ./public
 
 # The SQL migrations, which are READ FROM DISK at run time rather than bundled —
 # drizzle's migrator opens `meta/_journal.json` and each .sql file itself, so

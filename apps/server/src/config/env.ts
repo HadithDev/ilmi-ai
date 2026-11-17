@@ -56,6 +56,16 @@ const EnvSchema = z.object({
    */
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
+  /**
+   * Directory holding the built browser client, served from this origin.
+   *
+   * Relative to the working directory. The default matches where the
+   * Dockerfile puts `apps/web`'s build output; absent in development, where
+   * Vite serves the client and proxies `/v1` here, and the mount is then
+   * skipped rather than failing. See `web.ts`.
+   */
+  WEB_ROOT: z.string().min(1).default("./public"),
+
   // ── Postgres (conversations, feedback — not hadith data) ─────────────────
   DATABASE_URL: z.string().min(1),
 

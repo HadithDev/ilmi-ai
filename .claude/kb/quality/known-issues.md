@@ -35,38 +35,23 @@ So Phase B's baseline is a perfect score by construction — the worst possible 
 metric meant to catch regressions. ~10-line fix: refuse or exclude an entry with no expectations
 rather than scoring it.
 
-### Deployed, and two keys from serving
-Updated 2026-11-17 04:45. CI authenticates, builds and pushes — `b928599`, tagged `main` and the
-SHA, at 02:38 — and the four application families are at **revision 2** pinning that SHA. The
-infrastructure is complete.
+### Serving, with an empty corpus
+Updated 2026-11-17 05:10. `SESSION_SECRET` was added (secret version `25b00cb9`) and the server
+came up on its own — ECS re-resolves secrets on every placement attempt, so no deployment had to be
+forced. `https://ilmi.hadithtranslation.com/health` returns `{"status":"ok"}`, both ALB targets are
+healthy on dynamic ports 32785/32786.
 
 | | |
 |---|---|
-| `ilmi-neo4j` | **1/1**, Neo4j 5.26.33. Initialised fresh 2026-11-16T21:21:15Z, `NEO4J_AUTH` accepted |
-| `ilmi-redis` | **1/1**, Redis 7.4.12, healthy |
-| `neo4j.ilmi.internal` · `redis.ilmi.internal` | A records → 172.31.7.232 |
-| `ilmi-server-tg` + listener rule 400 | `ilmi.hadithtranslation.com` → HTTP:3000, health check `/health` |
-| `ilmi-server` · `ilmi-ingest` | desired **1**, running **0** — see below |
+| `ilmi-server` | **1/1**, revision 4 |
+| `ilmi-ingest` | **1/1**, graph schema applied, polling `hadith-publication-ilmi` at concurrency 4 |
+| `ilmi-neo4j` · `ilmi-redis` | 1/1 each |
 | `ilmi-enrich` | task definition, no service, **deliberately** — a manual run, not a standing fleet |
 
-`ilmi-server` and `ilmi-ingest` cannot place a task:
-
-```
-Retrieved secret from Secrets Manager did not contain json key SESSION_SECRET;
-retrieved secret from Secrets Manager did not contain json key ANTHROPIC_API_KEY
-```
-
-`ANTHROPIC_API_KEY` is dealt with — removed from config and from both task definitions, because
-nothing reads it. **`SESSION_SECRET` is real and must be added to the secret**, 32 characters
-minimum. That is the whole remaining gap between here and a served answer.
-
-Note the shape of this failure: a task that cannot resolve a secret key produces **no application
-log at all**, so it reads as an image or networking problem. The service event is the only place
-the cause appears.
-
-`ilmi.hadithtranslation.com/health` returns 503 until a task runs — correct, not a misconfiguration:
-the rule and target group exist and the target group has no targets. CloudWatch confirms the queue
-has never carried a message. Phase A7, steps in `infra/aws/HANDOFF.md`.
+**The graph is empty.** Neo4j initialised fresh 2026-11-16T21:21:15Z and the queue has carried zero
+messages, so there is a schema and no corpus. The interface loads; a question retrieves nothing.
+Three things stand between here and an answer, in order: `PUBLICATION_ILMI_QUEUE_URL` upstream
+(below), a sync of some narrations, and one `ilmi-enrich` run to produce vectors.
 
 ### What the secret holds, established without reading it
 `claude-migration-deny` denies `secretsmanager:GetSecretValue`, so the contents have never been
@@ -216,6 +201,7 @@ something returns empty rather than erroring.
 | Structured output was documented but never wired | The contract said the schema "is handed to the model as its structured-output schema". Nothing passed it, so the model free-formed JSON and got it partly right — which is worse than wrong, because a half-filled object validates for the fields it did supply. Now derived from the zod schema via `zod-to-json-schema` and sent as `response_format` with `strict: true` |
 | Sufficiency contradicted the answer it labelled | `judge()` returned "sufficient" for three or more narrations. Eight were retrieved for a question about swallowing water during wudu, none addressing it — the prose said so at length while the label beside it said sufficient. Now a `reflection` model call that reads the narrations against the question, failing toward `partial` so a broken judgement cannot claim adequacy |
 | The model was asked to echo an id it had no knowledge of | `hadithId` is `z.coerce.string()`, which the derived JSON Schema treats as OPTIONAL — so the model omitted it on about a fifth of calls and those enrichments were discarded. Removed from the schema sent to the model and injected by the worker, which knows it |
+| The client was never built, and the API's 404 looked like a deploy failure | `apps/web` sets `BASE = \"/v1\"` — relative, on the stated assumption of a shared origin in production. Nothing implemented it: the Dockerfile bundled four Bun entrypoints and no Vite build, so `/` answered `{\"code\":\"not_found\"}` from a server that was working perfectly. A correct assumption written as a comment, with no code behind it and nothing failing. The SPA now builds into the image and is served from the same origin, which also removes the CORS-with-credentials problem that an allow-list of frontend origins would have needed |
 | CI had never once authenticated | `githubActionsDeployRole`'s OIDC trust policy named the two Hadith Translation repositories and not `ilmi-ai`, so `configure-aws-credentials` failed on the first step of the build job — 20 commits on `main` and 0 images in ECR. The step reports a role it cannot assume, never an untrusted repository, so it reads as a GitHub or OIDC-provider fault. The document is now version-controlled at `infra/aws/oidc-trust-policy.json` and applied by a script that refuses to trust fewer repositories than the live policy, because the role is shared and dropping one breaks *its* next deploy, days later |
 | A config requirement outlived its reason | `ANTHROPIC_API_KEY` was required unconditionally because `container.ts` once built an Anthropic client eagerly. It stopped doing that when the provider port landed; the requirement stayed, carrying a comment that explained the obsolete reason convincingly enough to survive review. Two services were then refused placement over a key nothing reads, with no application log, while every test passed |
 | A renamed field silently became version 0 | `payloadVersion` → `sentVersion`; the missing field defaulted to 0, so every freshly-synced row was then classified *stale*. Now throws — `0` is a legitimate version and absence cannot be folded into it with `\|\|` |
