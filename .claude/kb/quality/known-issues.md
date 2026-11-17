@@ -107,6 +107,31 @@ follow-up saying "it" has no referent.
 
 ## Medium
 
+### A deploy never applies `infra/ecs/*.json`
+The `Register task definitions` step reads the **live** definition and swaps only the image:
+
+```
+aws ecs describe-task-definition --task-definition "$family" --query taskDefinition > /tmp/$family.json
+jq --arg img "$IMAGE" '.containerDefinitions[0].image = $img | del(...)' ...
+```
+
+Deliberate — it preserves changes made in the console instead of reverting them — and the files in
+`infra/ecs/` are described as templates for creating a family the first time. The consequence is
+easy to miss: **an edit to a task definition JSON is inert.** Secrets, env vars, CPU, memory, log
+configuration, command — committed, reviewed, deployed, and with no effect whatsoever.
+
+Demonstrated 2026-11-17: `ANTHROPIC_API_KEY` was removed from both JSONs and pushed; CI built the
+new image and registered revision 3 **still carrying the key**, because it inherited revision 2's
+secret list. Revision 4 had to be registered by hand from the live definition minus that key.
+
+So a change to a task definition needs a `register-task-definition` of its own, and then a service
+update to point at the new revision — CI's `update-service --task-definition <family>` resolves the
+family's latest revision, so a revision registered *after* the deploy step is not picked up either.
+`infra/aws/provision.sh` does the registration; doing it by hand is three commands.
+
+Worth considering: have the deploy step diff the checked-in JSON against live and fail on drift. The
+current silence is the same shape as every other entry in this file.
+
 ### A declared secret must exist even when the code treats it as optional
 `apps/server/src/config/env.ts:56` has `TELEGRAM_BOT_TOKEN: z.string().optional()`, so the
 application runs happily without it. But while `infra/ecs/ilmi-server.json` *declared* it in
