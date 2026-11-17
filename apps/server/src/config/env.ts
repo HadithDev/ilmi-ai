@@ -45,12 +45,16 @@ const EnvSchema = z.object({
    */
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
   /**
-   * Required even when unused, because `container.ts` used to construct an
-   * Anthropic client eagerly and a missing key failed at the first question
-   * rather than at boot. Keep it until the Anthropic path is removed; a
-   * placeholder satisfies it.
+   * Only for `LLM_PROVIDER=anthropic`, which nothing uses.
+   *
+   * This was required unconditionally while `container.ts` constructed an
+   * Anthropic client eagerly. It does not any more — the client comes from
+   * `createModelClient`, which builds whichever provider is selected — so the
+   * requirement outlived its reason and cost two services their boot: ECS
+   * reported `did not contain json key ANTHROPIC_API_KEY` and the task never
+   * started, for a key no code path would have read.
    */
-  ANTHROPIC_API_KEY: z.string().min(1),
+  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
   // ── Postgres (conversations, feedback — not hadith data) ─────────────────
   DATABASE_URL: z.string().min(1),
@@ -79,7 +83,20 @@ const EnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+/**
+ * `OPENROUTER_API_KEY` is optional in the schema and required in the type.
+ *
+ * Deliberate: Zod reports a missing field as one line in a list of issues,
+ * whereas `assertProviderKey` explains *why* this key is needed even when the
+ * Anthropic provider is selected. So the schema stays permissive to keep the
+ * better message, and `loadEnv` — which cannot return without passing that
+ * check — narrows the type for every consumer. Without this, `container.ts`
+ * needed a non-null assertion, and an assertion is exactly the thing that
+ * stops being true when someone edits the check.
+ */
+export type Env = Omit<z.infer<typeof EnvSchema>, "OPENROUTER_API_KEY"> & {
+  OPENROUTER_API_KEY: string;
+};
 
 /**
  * The selected provider must have a key.
@@ -90,11 +107,28 @@ export type Env = z.infer<typeof EnvSchema>;
  * provider port was written and tested and nothing used it, so
  * `OPENROUTER_API_KEY` was present in the secret and read by nothing.
  */
-function assertProviderKey(env: { LLM_PROVIDER: string; OPENROUTER_API_KEY?: string | undefined; ANTHROPIC_API_KEY: string }): void {
-  if (env.LLM_PROVIDER === "openrouter" && !env.OPENROUTER_API_KEY) {
+function assertProviderKey(env: {
+  LLM_PROVIDER: string;
+  OPENROUTER_API_KEY?: string | undefined;
+  ANTHROPIC_API_KEY?: string | undefined;
+}): void {
+  if (env.LLM_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY) {
     throw new ConfigError(
-      "LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY. Set it, or set " +
-        "LLM_PROVIDER=anthropic to use the direct path.",
+      "LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY. Set it, or leave " +
+        "LLM_PROVIDER at its default of openrouter.",
+    );
+  }
+
+  // Unconditional, and not only for the model path: embeddings have exactly
+  // one adapter and it is OpenRouter. Selecting the Anthropic provider does
+  // not remove the need for this key — it would leave the embedder holding
+  // `undefined`, which fails on the first question rather than at boot. The
+  // enrichment worker already states this; the server was relying on a
+  // non-null assertion in `container.ts` instead.
+  if (!env.OPENROUTER_API_KEY) {
+    throw new ConfigError(
+      "OPENROUTER_API_KEY is required regardless of LLM_PROVIDER — it serves " +
+        "embeddings, which have no other adapter.",
     );
   }
 }
@@ -120,7 +154,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new ConfigError("ILMI_FIXTURE_AGENT cannot be enabled in production");
   }
 
+  // Narrows OPENROUTER_API_KEY to `string`; see the note on `Env`.
   assertProviderKey(env);
 
-  return env;
+  return env as Env;
 }

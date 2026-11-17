@@ -51,15 +51,17 @@ export function createContainer(env: Env): Container {
   const llm = createModelClient({
     provider: env.LLM_PROVIDER,
     openrouterApiKey: env.OPENROUTER_API_KEY,
-    anthropicApiKey: env.ANTHROPIC_API_KEY,
+    ...(env.ANTHROPIC_API_KEY ? { anthropicApiKey: env.ANTHROPIC_API_KEY } : {}),
     appName: "Ilmi AI",
   });
 
   // The SAME model that produced the stored vectors. A different one shares
   // no space with them and cosine distance between the two is meaningless —
   // with nothing failing, so retrieval would simply return wrong rows.
+  // Not a non-null assertion any more: `loadEnv` requires this key
+  // unconditionally, because the embedder has no other provider.
   const embedder = createOpenRouterEmbeddings({
-    apiKey: env.OPENROUTER_API_KEY!,
+    apiKey: env.OPENROUTER_API_KEY,
     model: env.EMBEDDING_MODEL,
   });
 

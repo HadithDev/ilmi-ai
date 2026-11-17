@@ -51,9 +51,12 @@ NEEDED = {
     "NEO4J_PASSWORD":     "ilmi-server, ilmi-ingest, ilmi-enrich",
     "DATABASE_URL":       "ilmi-server, ilmi-migrate",
     "SESSION_SECRET":     "ilmi-server       — min 32 chars",
-    "OPENROUTER_API_KEY": "ilmi-server, ilmi-enrich",
-    "ANTHROPIC_API_KEY":  "ilmi-server, ilmi-ingest  — a placeholder is fine",
+    "OPENROUTER_API_KEY": "ilmi-server, ilmi-enrich  — chat AND embeddings",
 }
+
+# Not needed, and deliberately not listed: ANTHROPIC_API_KEY. Read only when
+# LLM_PROVIDER=anthropic, which nothing sets. It appears under "also present,
+# unused" if you keep it in the secret, which is fine.
 
 d = json.load(sys.stdin)
 have = set(d)

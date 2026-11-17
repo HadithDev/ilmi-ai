@@ -156,8 +156,13 @@ boot on a Zod `ConfigError`.**
 | `NEO4J_PASSWORD` | server, ingest | the password alone |
 | `DATABASE_URL` | server, migrate | from step 6 |
 | `SESSION_SECRET` | server | **min 32 chars.** Not signing anything yet; required so no environment reaches production without one |
-| `ANTHROPIC_API_KEY` | server, ingest | any non-empty value. `env.ts` requires `min(1)` and `container.ts` constructs the client eagerly; the SDK does not validate on construction, so a placeholder boots and would only fail on a real model call |
-| `OPENROUTER_API_KEY` | nothing, yet | already present. Keep it — `createModelClient` defaults to this provider, but `container.ts:45` bypasses the port and calls Anthropic directly |
+| `OPENROUTER_API_KEY` | server, enrich | **required.** Serves both chat and embeddings; the embedder has no other adapter, so `loadEnv` demands it whatever `LLM_PROVIDER` is set to |
+
+`ANTHROPIC_API_KEY` is **not** in this list. It was, and it should not have been: nothing reads it
+unless `LLM_PROVIDER=anthropic`, which nothing sets, and `ingest` has no model call of any kind.
+Requiring it cost `ilmi-server` and `ilmi-ingest` their first boot — ECS reported *did not contain
+json key ANTHROPIC_API_KEY* and placed no task. It is optional in config and absent from both task
+definitions. Adding it back to the secret is harmless; requiring it is not.
 
 `TELEGRAM_BOT_TOKEN` is **not** in this list and is no longer declared in
 `infra/ecs/ilmi-server.json`.

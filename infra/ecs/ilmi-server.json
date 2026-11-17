@@ -70,10 +70,6 @@
           "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:NEO4J_PASSWORD::"
         },
         {
-          "name": "ANTHROPIC_API_KEY",
-          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:ANTHROPIC_API_KEY::"
-        },
-        {
           "name": "DATABASE_URL",
           "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:DATABASE_URL::"
         },

@@ -254,13 +254,15 @@ bun test              # unit tests
 bun run dev           # server on :3000
 ```
 
-The server needs `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `DATABASE_URL` and a model key.
-Nothing connects at boot, so dummy values are enough to exercise routes.
+The server needs `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `DATABASE_URL`, `SESSION_SECRET`
+and `OPENROUTER_API_KEY`. Nothing connects at boot, so dummy values are enough to exercise routes
+— except `SESSION_SECRET`, which must be 32 characters.
 
-⚠️ **The model key situation is inconsistent and will trip you.** `core/llm/models.ts` pins
-Anthropic model ids and config requires `ANTHROPIC_API_KEY`, while the intended provider is
-OpenRouter — which serves both chat and embeddings on one key. Nothing reads
-`OPENROUTER_API_KEY` yet. Route through a provider port before adding call sites.
+**One model key, and it is OpenRouter's.** It serves chat and embeddings alike, and embeddings have
+no second adapter, so `loadEnv` requires it whatever `LLM_PROVIDER` says. `ANTHROPIC_API_KEY` is
+optional and read only when `LLM_PROVIDER=anthropic`, which nothing sets. Do not reintroduce it as
+a requirement: it was required unconditionally for weeks after the eager Anthropic client went
+away, and the bill came due as two services that would not start over a key no code path read.
 
 **Before changing retrieval, run the eval.** A retrieval change that is not measured against the
 gold set is a guess — recall can regress silently while every test passes. Note that the gold set

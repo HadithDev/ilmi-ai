@@ -35,62 +35,50 @@ So Phase B's baseline is a perfect score by construction — the worst possible 
 metric meant to catch regressions. ~10-line fix: refuse or exclude an entry with no expectations
 rather than scoring it.
 
-### CI cannot authenticate, so no image has ever been built
-**This is the single blocker on everything deployed.** `githubActionsDeployRole`'s OIDC trust
-policy lists only `repo:HadithDev/hadith_translation_backend:*` and
-`repo:HadithDev/hadith_translation_frontend:*`. `repo:HadithDev/ilmi-ai:*` is absent, so
-`aws-actions/configure-aws-credentials` fails on the first step of `.github/workflows/deploy.yml`
-and the build job never reaches `docker build`.
-
-Verified 2026-11-17: 20 commits are on `origin/main`, and `ilmi-server` in ECR holds **0 images**.
-The fix is one `StringLike` entry, applied with IAM write access:
-
-```
-AWS_PROFILE=admin ./infra/aws/fix-oidc-trust.sh
-```
-
-`infra/aws/oidc-trust-policy.json` is the whole document, version-controlled because the role is
-**shared with both Hadith Translation repositories** — replacing it from memory would silently stop
-trusting them, and that breaks their next deploy rather than this one. The script refuses to shrink
-the trusted list for exactly that reason.
-
-The failure reads as a GitHub problem rather than an AWS one — the step's error says the role
-cannot be assumed, not that the repository is untrusted — so check the trust policy before
-debugging the workflow.
-
-### Only the datastores are deployed — the application has no image
-Updated 2026-11-17 01:35. The infrastructure is now complete; **the only thing missing is the
-image**, and that is blocked on the OIDC trust policy above, not on anything in this repository.
-
-Running:
+### Deployed, and two keys from serving
+Updated 2026-11-17 04:45. CI authenticates, builds and pushes — `b928599`, tagged `main` and the
+SHA, at 02:38 — and the four application families are at **revision 2** pinning that SHA. The
+infrastructure is complete.
 
 | | |
 |---|---|
-| `ilmi-neo4j` | **1/1**, Neo4j 5.26.33, `Started.` — the database initialised fresh at 2026-11-16T21:21:15Z and `NEO4J_AUTH` was accepted (`Changed password for user 'neo4j'`) |
+| `ilmi-neo4j` | **1/1**, Neo4j 5.26.33. Initialised fresh 2026-11-16T21:21:15Z, `NEO4J_AUTH` accepted |
 | `ilmi-redis` | **1/1**, Redis 7.4.12, healthy |
-| `neo4j.ilmi.internal` · `redis.ilmi.internal` | both A records registered → 172.31.7.232 |
-| `ilmi-server` · `ilmi-ingest` · `ilmi-migrate` · `ilmi-enrich` | registered at revision 1, requesting the right secrets |
-| `ilmi-server-tg` + listener rule 400 | `ilmi.hadithtranslation.com`, HTTP:3000, health check `/health` |
-| `ilmi-server` · `ilmi-ingest` services | created, wired, **`desiredCount: 0`** |
+| `neo4j.ilmi.internal` · `redis.ilmi.internal` | A records → 172.31.7.232 |
+| `ilmi-server-tg` + listener rule 400 | `ilmi.hadithtranslation.com` → HTTP:3000, health check `/health` |
+| `ilmi-server` · `ilmi-ingest` | desired **1**, running **0** — see below |
+| `ilmi-enrich` | task definition, no service, **deliberately** — a manual run, not a standing fleet |
 
-⚠️ **`desiredCount` is 0 deliberately, and CI will not raise it.** Revision 1 of each family
-carries the image tag `:main`, which does not exist, so a task at desired ≥ 1 would sit in a
-pull-image backoff generating failure events. `update-service --force-new-deployment` — what the
-workflow runs — does **not** change `desiredCount`. So after the first successful build someone
-must scale `ilmi-server` and `ilmi-ingest` to 1 by hand, once. It is the last manual step.
+`ilmi-server` and `ilmi-ingest` cannot place a task:
 
-`ilmi.hadithtranslation.com/health` returns **503** until then, which is correct: the rule and
-target group exist, the target group has no targets.
+```
+Retrieved secret from Secrets Manager did not contain json key SESSION_SECRET;
+retrieved secret from Secrets Manager did not contain json key ANTHROPIC_API_KEY
+```
 
-CloudWatch confirms the queue has never carried a message. Phase A7, steps in
-`infra/aws/HANDOFF.md`.
+`ANTHROPIC_API_KEY` is dealt with — removed from config and from both task definitions, because
+nothing reads it. **`SESSION_SECRET` is real and must be added to the secret**, 32 characters
+minimum. That is the whole remaining gap between here and a served answer.
 
-### The six secrets are unverified
-`ilmi/backend/secrets` was last written 2026-11-15T23:33 and holds two versions. Whether all six
-keys are present is unknown from a read-only identity — `claude-migration-deny` explicitly denies
-`secretsmanager:GetSecretValue`, deliberately. Run `infra/aws/check-secrets.sh` with an admin
-profile; it prints names and lengths only, never values, and also catches `NEO4J_AUTH` set to a
-bare password and `NEO4J_AUTH`/`NEO4J_PASSWORD` disagreeing with each other.
+Note the shape of this failure: a task that cannot resolve a secret key produces **no application
+log at all**, so it reads as an image or networking problem. The service event is the only place
+the cause appears.
+
+`ilmi.hadithtranslation.com/health` returns 503 until a task runs — correct, not a misconfiguration:
+the rule and target group exist and the target group has no targets. CloudWatch confirms the queue
+has never carried a message. Phase A7, steps in `infra/aws/HANDOFF.md`.
+
+### What the secret holds, established without reading it
+`claude-migration-deny` denies `secretsmanager:GetSecretValue`, so the contents have never been
+visible from here. ECS gave them up anyway: a task that cannot resolve a key fails with *did not
+contain json key `<NAME>`*, **naming every missing key in one message**. `ilmi-server` named
+`SESSION_SECRET` and `ANTHROPIC_API_KEY` and nothing else — positive evidence that `DATABASE_URL`,
+`NEO4J_PASSWORD` and `OPENROUTER_API_KEY` are all present and resolvable.
+
+Worth keeping as a technique: **a service event is a read channel into a secret you cannot read.**
+`infra/aws/check-secrets.sh` is the direct route for anyone holding an admin profile — names and
+lengths only, and it also catches `NEO4J_AUTH` set to a bare password and `NEO4J_AUTH` disagreeing
+with `NEO4J_PASSWORD`.
 
 ### `PUBLICATION_ILMI_QUEUE_URL` is unset
 Set in no task definition, so `destinations.js` resolves the ilmi destination `enabled: false` and
@@ -125,9 +113,17 @@ application runs happily without it. But while `infra/ecs/ilmi-server.json` *dec
 `secrets`, ECS resolved it before starting the container, and a key absent from
 `ilmi/backend/secrets` failed the task with `ResourceInitializationError` — the application never
 ran at all, so its tolerance was irrelevant. Removed from the task definition 2026-11-15.
-**The general rule, which will bite again:** optional in Zod and optional in a task definition are
+**The general rule, which bit again:** optional in Zod and optional in a task definition are
 different things. Adding an optional config key means adding it to the schema *or* the task
 definition, never both unless the key will always exist.
+
+It bit again with `ANTHROPIC_API_KEY`, and worse, because there the schema was not even optional.
+It was required unconditionally with a comment explaining that `container.ts` constructed an
+Anthropic client eagerly — true when written, false once the provider port landed. Both task
+definitions declared it, neither secret held it, and `ilmi-server` and `ilmi-ingest` were refused
+placement over a key no code path would have read. `ingest` has no model call of any kind.
+**A comment justifying a requirement is not a test of it**; `apps/server/src/config/env.test.ts`
+now asserts the server boots with no Anthropic key at all.
 
 ### No way to reach the container instance
 There is no SSH key for `hadith-ecs-node` usable from here and SSM Session Manager was never set
@@ -168,11 +164,6 @@ All 93,153 sections are `reviewState: imported`, bulk-loaded 2026-02-01. There i
 tafsir upstream at all. Honest today because the state travels with every section; a problem the
 moment anyone wants to claim one was checked.
 
-### `ANTHROPIC_API_KEY` is still a hard boot requirement
-`apps/ingest/src/config.ts` demands it and the worker never uses it. Harmless with a placeholder,
-but it is a required variable that means nothing — remove it when the enrichment worker lands and
-the real key requirement becomes `OPENROUTER_API_KEY`.
-
 ## Low
 
 ### `Hadiths.reference` is empty corpus-wide
@@ -200,6 +191,8 @@ something returns empty rather than erroring.
 | Structured output was documented but never wired | The contract said the schema "is handed to the model as its structured-output schema". Nothing passed it, so the model free-formed JSON and got it partly right — which is worse than wrong, because a half-filled object validates for the fields it did supply. Now derived from the zod schema via `zod-to-json-schema` and sent as `response_format` with `strict: true` |
 | Sufficiency contradicted the answer it labelled | `judge()` returned "sufficient" for three or more narrations. Eight were retrieved for a question about swallowing water during wudu, none addressing it — the prose said so at length while the label beside it said sufficient. Now a `reflection` model call that reads the narrations against the question, failing toward `partial` so a broken judgement cannot claim adequacy |
 | The model was asked to echo an id it had no knowledge of | `hadithId` is `z.coerce.string()`, which the derived JSON Schema treats as OPTIONAL — so the model omitted it on about a fifth of calls and those enrichments were discarded. Removed from the schema sent to the model and injected by the worker, which knows it |
+| CI had never once authenticated | `githubActionsDeployRole`'s OIDC trust policy named the two Hadith Translation repositories and not `ilmi-ai`, so `configure-aws-credentials` failed on the first step of the build job — 20 commits on `main` and 0 images in ECR. The step reports a role it cannot assume, never an untrusted repository, so it reads as a GitHub or OIDC-provider fault. The document is now version-controlled at `infra/aws/oidc-trust-policy.json` and applied by a script that refuses to trust fewer repositories than the live policy, because the role is shared and dropping one breaks *its* next deploy, days later |
+| A config requirement outlived its reason | `ANTHROPIC_API_KEY` was required unconditionally because `container.ts` once built an Anthropic client eagerly. It stopped doing that when the provider port landed; the requirement stayed, carrying a comment that explained the obsolete reason convincingly enough to survive review. Two services were then refused placement over a key nothing reads, with no application log, while every test passed |
 | A renamed field silently became version 0 | `payloadVersion` → `sentVersion`; the missing field defaulted to 0, so every freshly-synced row was then classified *stale*. Now throws — `0` is a legitimate version and absence cannot be folded into it with `\|\|` |
 
 ## Related

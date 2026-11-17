@@ -17,8 +17,6 @@ const EnvSchema = z.object({
   NEO4J_USER: z.string().min(1),
   NEO4J_PASSWORD: z.string().min(1),
 
-  ANTHROPIC_API_KEY: z.string().min(1),
-
   /**
    * Which broker to read from.
    *
