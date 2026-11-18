@@ -40,14 +40,6 @@
           "value": "info"
         },
         {
-          "name": "NEO4J_URI",
-          "value": "bolt://neo4j.ilmi.internal:7687"
-        },
-        {
-          "name": "NEO4J_USER",
-          "value": "neo4j"
-        },
-        {
           "name": "REDIS_HOST",
           "value": "redis.ilmi.internal"
         },
@@ -64,15 +56,23 @@
           "value": "baai/bge-m3"
         },
         {
-          "name": "VECTOR_STORE",
-          "value": "pgvector"
+          "name": "QDRANT_URL",
+          "value": "http://qdrant.ilmi.internal:6333"
+        },
+        {
+          "name": "RETRIEVAL_ROUNDS",
+          "value": "2"
+        },
+        {
+          "name": "TRAVERSAL_LIMIT",
+          "value": "6"
+        },
+        {
+          "name": "RERANK_PROVIDER",
+          "value": "openrouter"
         }
       ],
       "secrets": [
-        {
-          "name": "NEO4J_PASSWORD",
-          "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:NEO4J_PASSWORD::"
-        },
         {
           "name": "DATABASE_URL",
           "valueFrom": "arn:aws:secretsmanager:us-east-2:307299358414:secret:ilmi/backend/secrets:DATABASE_URL::"

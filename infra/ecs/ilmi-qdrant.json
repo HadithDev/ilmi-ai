@@ -1,0 +1,58 @@
+{
+  "family": "ilmi-qdrant",
+  "networkMode": "bridge",
+  "requiresCompatibilities": ["EC2"],
+  "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
+  "volumes": [
+    {
+      "name": "qdrant-storage",
+      "host": { "sourcePath": "/var/lib/ilmi/qdrant/storage" }
+    },
+    {
+      "name": "qdrant-snapshots",
+      "host": { "sourcePath": "/var/lib/ilmi/qdrant/snapshots" }
+    }
+  ],
+  "containerDefinitions": [
+    {
+      "name": "qdrant",
+      "image": "qdrant/qdrant:v1.20.2",
+      "essential": true,
+      "cpu": 2048,
+      "memory": 6144,
+      "memoryReservation": 3072,
+      "portMappings": [
+        { "containerPort": 6333, "hostPort": 6333, "protocol": "tcp" },
+        { "containerPort": 6334, "hostPort": 6334, "protocol": "tcp" }
+      ],
+      "mountPoints": [
+        { "sourceVolume": "qdrant-storage", "containerPath": "/qdrant/storage" },
+        { "sourceVolume": "qdrant-snapshots", "containerPath": "/qdrant/snapshots" }
+      ],
+      "environment": [
+        { "name": "QDRANT__TELEMETRY_DISABLED", "value": "true" },
+        { "name": "QDRANT__SERVICE__HTTP_PORT", "value": "6333" },
+        { "name": "QDRANT__STORAGE__SNAPSHOTS_PATH", "value": "/qdrant/snapshots" }
+      ],
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && head -1 <&3 | grep -q 200'"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/ilmi-qdrant",
+          "awslogs-create-group": "true",
+          "awslogs-region": "us-east-2",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}
