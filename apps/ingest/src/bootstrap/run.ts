@@ -20,7 +20,7 @@
  * leaves them held rather than applied. The default order below is correct.
  */
 
-import { applySchema, createGraphClient } from "@ilmi/core";
+import { createDb } from "@ilmi/core";
 import { handleEvent } from "../handlers.ts";
 import {
   buildTafsirEvent,
@@ -187,15 +187,11 @@ const publisher = options.publishTo
     })()
   : null;
 
-// The graph is only opened for a real run. A dry run should be possible with
-// no Neo4j at all — it is the check someone runs before provisioning one.
-const graph = options.dryRun || options.publishTo
+// The corpus is only opened for a real run. A dry run should be possible with
+// no database at all — it is the check someone runs before provisioning one.
+const corpus = options.dryRun || options.publishTo
   ? null
-  : createGraphClient({
-      uri: process.env.NEO4J_URI ?? "bolt://localhost:7687",
-      user: process.env.NEO4J_USER ?? "neo4j",
-      password: process.env.NEO4J_PASSWORD ?? "",
-    });
+  : createDb({ url: process.env.DATABASE_URL ?? "", maxConnections: 4 });
 
 const log = (level: "info" | "warn" | "error", message: string, fields: object = {}) => {
   // Routine outcomes are the overwhelming majority of a backfill's log volume
@@ -207,11 +203,7 @@ const log = (level: "info" | "warn" | "error", message: string, fields: object =
 async function main(): Promise<void> {
   console.log(options.dryRun ? "DRY RUN — nothing will be written\n" : "LIVE RUN\n");
 
-  if (graph) {
-    await graph.ping();
-    await applySchema(graph);
-    console.log("graph schema applied");
-  }
+
 
   const apply = async (event: unknown, tally: Tally): Promise<void> => {
     if (publisher) {
@@ -219,8 +211,8 @@ async function main(): Promise<void> {
       tally.dispatched += 1;
       return;
     }
-    if (!graph) return;
-    await handleEvent({ graph, log }, event);
+    if (!corpus) return;
+    await handleEvent({ db: corpus.db, log }, event);
     tally.dispatched += 1;
   };
 
@@ -305,5 +297,5 @@ try {
   }
 } finally {
   await sql.end({ timeout: 5 });
-  if (graph) await graph.close();
+  if (corpus) await corpus.close();
 }

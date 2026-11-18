@@ -18,7 +18,8 @@ import {
   type VectorKind,
 } from "@ilmi/contracts";
 import { IlmiError } from "../errors.ts";
-import type { GraphClient } from "../graph/driver.ts";
+import type { Database } from "../db/client.ts";
+import { hydrate, type HydratedHadith } from "../corpus/queries.ts";
 import type { VectorStore } from "../vectors/types.ts";
 import type { Reranker } from "../rerank/types.ts";
 import { fuse, type FusedHit, type KindHit } from "./fuse.ts";
@@ -32,14 +33,13 @@ import {
 
 export interface RetrieverDeps {
   /**
-   * The graph, for hydration and the gate.
+   * The corpus, for hydration.
    *
-   * Still required after vectors moved out: a match is an identifier, and
-   * everything that makes it citable — grade, tier, rung, kitab, narrators —
-   * lives here. A vector store answers "what is similar"; this answers "what
-   * is this, and may it be cited".
+   * A match is an identifier and a snippet. Everything a citation is made of
+   * — the narration in each language, its reference, its kitab — lives here.
+   * The vector store answers "what is similar"; this answers "what is this".
    */
-  graph: GraphClient;
+  db: Database;
   /**
    * Where the vectors are.
    *
@@ -115,25 +115,31 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
       const fused = fuse(lists);
       if (fused.length === 0) return { hadiths: [], steps: [] };
 
-      // Hydrated in one query rather than per hit. At 20 candidates per kind
-      // the fused list can hold 80 narrations, and 80 round trips to render a
-      // page of evidence is the kind of thing that only shows up under load.
-      const hydrated = await hydrate(
-        deps.graph,
-        fused.slice(0, query.limit * 3).map((f) => f.hadithId),
-      );
+      // Gate FIRST, on the fields the match already carries, then hydrate
+      // only the survivors. The order matters twice over: a narration that
+      // cannot be cited must not occupy a reranker slot, and fetching the
+      // text of eighty candidates to discard sixty of them is most of the
+      // bytes in a query.
+      const passed = fused.filter((hit) => gateMatch(hit).ok).slice(0, RERANK_CANDIDATES);
+
+      // One query, not one per hit. The fused list can hold eighty
+      // narrations, and eighty round trips to render a page of evidence is
+      // the kind of thing that only shows up under load.
+      const hydrated = await hydrate(deps.db, passed.map((f) => f.hadithId));
 
       // Gated BEFORE reranking, deliberately. Reranking is a paid network call
       // and a narration that cannot be cited must not be in the answer at any
       // rank — so there is no reason to pay to order it, and every reason not
       // to let it occupy one of the slots the reranker is choosing between.
-      const citable: { hit: FusedHit; node: HadithNode }[] = [];
-      for (const hit of fused) {
+      const citable: { hit: FusedHit; node: HydratedHadith }[] = [];
+      for (const hit of passed) {
         const node = hydrated.get(hit.hadithId);
+        // A vector whose narration is absent. Harmless and expected during a
+        // rebuild — the stores are separate and the corpus is the one that
+        // leads. Dropped rather than surfaced: a citation needs the text.
         if (!node) continue;
-        if (!gate(node).ok) continue;
+        if (!node.matnAr && !node.matnEn && !node.matnUr) continue;
         citable.push({ hit, node });
-        if (citable.length >= RERANK_CANDIDATES) break;
       }
 
       const ordered = deps.rerank ? await rerankCitable(deps.rerank, text, citable) : citable;
@@ -150,77 +156,58 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
  * The gate
  * ────────────────────────────────────────────────────────────────────────── */
 
-interface HadithNode {
-  hadithId: string;
-  reference: string;
-  collection: string;
-  chapterName: string | null;
-  grade: string;
-  gradeAssessed: boolean | null;
-  rung: string | null;
-  tier: string | null;
-  matnAr: string | null;
-  matnEn: string | null;
-  matnUr: string | null;
-  isnadText: string | null;
-  verification: string | null;
-}
-
 /**
  * May this narration reach an answer?
  *
- * Three independent checks, and the duplication with ingestion is deliberate:
- * the cost of a weak or uncitable narration reaching someone asking a
- * religious question is high enough to justify gates that can fail separately.
+ * Runs on the VECTOR MATCH, not on a hydrated narration — the grade, tier and
+ * rung ride along in the payload precisely so a candidate can be rejected
+ * before anything is spent on it: a reranker call, a hydration round trip.
+ *
+ * Those fields are a snapshot taken when the narration was enriched. That is
+ * sound only because a change to any of them upstream clears the enrichment
+ * marker and forces a re-derivation (`corpus/upsert.ts`). If that link is ever
+ * broken, these go stale silently and an ungradeable narration becomes
+ * citable — which is why the two live in the same module and say so.
  *
  * Note what is NOT checked: `gradeAssessed`. An unassessed grade does not
  * disqualify a narration — almost the whole corpus would vanish. It travels
  * with the citation instead, so the reader is told rather than the evidence
  * being hidden. See adr-007.
  */
-function gate(node: HadithNode): { ok: true } | { ok: false; why: string } {
-  if (!RETRIEVAL_GRADE_FILTER.includes(node.grade as Grade)) {
-    return { ok: false, why: `grade ${node.grade}` };
+function gateMatch(hit: FusedHit): { ok: true } | { ok: false; why: string } {
+  if (!RETRIEVAL_GRADE_FILTER.includes(hit.grade as Grade)) {
+    return { ok: false, why: `grade ${hit.grade}` };
   }
 
-  // Path tier over a pure vector hit is just the node's own tier — there is no
-  // traversal yet. Computed through `pathTier` regardless, so adding traversal
-  // later extends the array rather than introducing the concept.
-  if (pathTier([(node.tier ?? "fed") as "sovereign" | "fed"]) !== "sovereign") {
+  // Path tier over a pure vector hit is the hit's own tier. Computed through
+  // `pathTier` regardless, so traversal extends the array rather than
+  // introducing the concept — and a traversed narration reached through a
+  // derived edge still fails here.
+  if (pathTier([(hit.tier || "fed") as "sovereign" | "fed"]) !== "sovereign") {
     return { ok: false, why: "fed tier" };
   }
 
-  if (!isCitableRung((node.rung ?? "derived") as never)) {
-    return { ok: false, why: `rung ${node.rung}` };
-  }
-
-  // Something readable must exist, or the citation cannot be shown.
-  if (!node.matnAr && !node.matnEn && !node.matnUr) {
-    return { ok: false, why: "no text in any language" };
+  if (!isCitableRung((hit.rung || "derived") as never)) {
+    return { ok: false, why: `rung ${hit.rung}` };
   }
 
   return { ok: true };
 }
 
-/* ────────────────────────────────────────────────────────────────────────────
- * Graph access
- * ────────────────────────────────────────────────────────────────────────── */
-
 /**
  * Reorder by relevance, keeping anything the reranker did not mention.
  *
- * A reranker that silently drops candidates would turn a transport hiccup into
- * missing evidence, so unscored candidates are kept in their fused order
+ * A reranker that silently dropped candidates would turn a transport hiccup
+ * into missing evidence, so unscored candidates stay in their fused order
  * BEHIND the scored ones. And a failed rerank is not a failed answer: the
- * fused order is a perfectly serviceable fallback, and losing the whole
- * response because the reordering step was unavailable would be a worse
- * outcome than an answer ordered slightly less well.
+ * fused order is serviceable, and losing a response because an optional
+ * reordering step was unavailable is the worse outcome.
  */
 async function rerankCitable(
   reranker: Reranker,
   question: string,
-  citable: readonly { hit: FusedHit; node: HadithNode }[],
-): Promise<{ hit: FusedHit; node: HadithNode }[]> {
+  citable: readonly { hit: FusedHit; node: HydratedHadith }[],
+): Promise<{ hit: FusedHit; node: HydratedHadith }[]> {
   if (citable.length <= 1) return [...citable];
 
   let scores: Map<string, number>;
@@ -247,55 +234,48 @@ async function rerankCitable(
   });
 }
 
-/** Load the narrations behind a set of ids, in one query. */
-async function hydrate(
-  graph: GraphClient,
-  hadithIds: readonly string[],
-): Promise<Map<string, HadithNode>> {
-  if (hadithIds.length === 0) return new Map();
-
-  const rows = await graph.read<HadithNode>(
-    `
-    MATCH (h:Hadith) WHERE h.hadithId IN $ids
-    RETURN h.hadithId      AS hadithId,
-           h.reference     AS reference,
-           h.collection    AS collection,
-           h.chapterName   AS chapterName,
-           h.grade         AS grade,
-           h.gradeAssessed AS gradeAssessed,
-           h.rung          AS rung,
-           h.tier          AS tier,
-           h.matn_ar       AS matnAr,
-           h.matn_en       AS matnEn,
-           h.matn_ur       AS matnUr,
-           h.isnad_en      AS isnadText,
-           // Per language upstream; the English one is reported because it is
-           // the language almost every row has. A citation carries the level
-           // for the language it actually quotes.
-           h.verification_matn_en AS verification
-    `,
-    { ids: [...hadithIds] },
-  );
-
-  return new Map(rows.map((r) => [r.hadithId, r]));
-}
-
-function toRetrieved(hit: FusedHit, node: HadithNode): RetrievedHadith {
+function toRetrieved(hit: FusedHit, node: HydratedHadith): RetrievedHadith {
   const text: Partial<Record<Language, string>> = {};
   if (node.matnAr) text.ar = node.matnAr;
   if (node.matnEn) text.en = node.matnEn;
   if (node.matnUr) text.ur = node.matnUr;
 
+  // The isnad for the language that actually matched, falling back to any we
+  // have. A chain shown beside a translation it does not belong to is worse
+  // than no chain.
+  const isnad =
+    (hit.bestLanguage === "ar" ? node.isnadAr : null) ??
+    (hit.bestLanguage === "ur" ? node.isnadUr : null) ??
+    node.isnadEn ??
+    node.isnadAr ??
+    node.isnadUr;
+
   return {
     hadithId: node.hadithId as RetrievedHadith["hadithId"],
     reference: node.reference,
     collection: node.collection,
+    ...(node.chapterName ? { chapterName: node.chapterName } : {}),
     grade: node.grade as Grade,
+    gradeAssessed: node.gradeAssessed,
+    // Per language, because each is checked independently upstream: the
+    // English of a narration can be human-verified while its Urdu is only
+    // machine-checked, and an answer quoting the Urdu must not inherit the
+    // English's assurance. The level reported is the one for the language
+    // that matched.
+    ...(verificationFor(node, hit.bestLanguage)
+      ? { verification: verificationFor(node, hit.bestLanguage)! }
+      : {}),
     text,
-    ...(node.isnadText ? { isnadText: node.isnadText } : {}),
+    ...(isnad ? { isnadText: isnad } : {}),
     score: hit.score,
     via: { kind: "search", matched: hit.bestKind },
   };
+}
+
+function verificationFor(node: HydratedHadith, language: string): string | null {
+  if (language === "ar") return node.verificationAr;
+  if (language === "ur") return node.verificationUr;
+  return node.verificationEn;
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

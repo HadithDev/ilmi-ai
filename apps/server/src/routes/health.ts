@@ -13,21 +13,39 @@
  */
 
 import { Hono } from "hono";
+import { sql } from "drizzle-orm";
 import type { AppEnv } from "../app.ts";
+
+/** Cheapest statement that proves a connection can round-trip. */
+const sqlOne = sql`SELECT 1`;
 
 export const health = new Hono<AppEnv>();
 
 health.get("/health", (c) => c.json({ status: "ok" }));
 
 health.get("/ready", async (c) => {
-  const { graph } = c.get("container");
+  const { db, vectors } = c.get("container");
 
-  const checks: Record<string, "ok" | "failed"> = {};
+  const checks: Record<string, "ok" | "failed" | "empty"> = {};
+
   try {
-    await graph.ping();
-    checks.graph = "ok";
+    await db.execute(sqlOne);
+    checks.corpus = "ok";
   } catch {
-    checks.graph = "failed";
+    checks.corpus = "failed";
+  }
+
+  // NOT merely "is Qdrant reachable". An empty vector store answers every
+  // question with no matches, the agent correctly refuses for want of
+  // evidence, and every reachability check passes — a fluent, plausible,
+  // completely wrong "I have no verified sources on this", at 200 OK, with
+  // nothing anywhere reporting a problem. That is this system's documented
+  // failure class, and readiness is the one place it can be caught.
+  try {
+    const count = await vectors.count();
+    checks.vectors = count > 0 ? "ok" : "empty";
+  } catch {
+    checks.vectors = "failed";
   }
 
   const ready = Object.values(checks).every((state) => state === "ok");

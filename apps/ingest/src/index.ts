@@ -9,7 +9,7 @@
  * behaviour is identical whether messages arrive from SQS or from BullMQ.
  */
 
-import { applySchema, createGraphClient } from "@ilmi/core";
+import { createDb } from "@ilmi/core";
 import { INGEST_QUEUE, QUEUE_PREFIX, loadEnv } from "./config.ts";
 import { handleEvent } from "./handlers.ts";
 import { createSqsTransport } from "./transport/sqs.ts";
@@ -23,19 +23,15 @@ const log = (level: "info" | "warn" | "error", message: string, fields: object =
     JSON.stringify({ level, message, ...fields, worker: "ingest" }),
   );
 
-const graph = createGraphClient({
-  uri: env.NEO4J_URI,
-  user: env.NEO4J_USER,
-  password: env.NEO4J_PASSWORD,
-});
+// Narrations land in Postgres. The graph held them only because it also held
+// the vectors; both have moved, and this is the one that is the source of truth.
+const { db, close: closeDb } = createDb({ url: env.DATABASE_URL, maxConnections: 8 });
 
 // Constraints and indexes are applied at boot rather than by a migration
 // step: they are idempotent, and the graph is rebuildable from scratch, so
 // the schema travelling with the worker that writes it is simpler than
 // keeping a separate migration in step with a store that gets recreated.
-await graph.ping();
-await applySchema(graph);
-log("info", "graph schema applied");
+
 
 const transport: Transport =
   env.QUEUE_DRIVER === "sqs"
@@ -74,7 +70,7 @@ async function shutdown(signal: string): Promise<void> {
   shuttingDown = true;
   log("info", "shutting down", { signal });
   await transport.stop();
-  await graph.close();
+  await closeDb();
   process.exit(0);
 }
 
@@ -82,5 +78,5 @@ process.on("SIGTERM", () => void shutdown("SIGTERM"));
 process.on("SIGINT", () => void shutdown("SIGINT"));
 
 await transport.run(async (payload) => {
-  await handleEvent({ graph, log }, payload);
+  await handleEvent({ db, log }, payload);
 });

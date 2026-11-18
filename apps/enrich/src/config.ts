@@ -14,9 +14,11 @@ import { ConfigError } from "@ilmi/core";
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 
-  NEO4J_URI: z.string().min(1),
-  NEO4J_USER: z.string().min(1),
-  NEO4J_PASSWORD: z.string().min(1),
+  /** The corpus: both the work queue and where enrichment output is recorded. */
+  DATABASE_URL: z.string().min(1),
+  /** Where the derived vectors go. MUST be the instance the server reads. */
+  QDRANT_URL: z.string().url(),
+  QDRANT_API_KEY: z.string().min(1).optional(),
 
   LLM_PROVIDER: z.enum(["openrouter", "anthropic"]).default("openrouter"),
   OPENROUTER_API_KEY: z.string().min(1).optional(),
@@ -25,15 +27,7 @@ const EnvSchema = z.object({
   /** Embedding model. Must match the store's declared vector width. */
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
 
-  /**
-   * Where to write the vectors. MUST match the server's `VECTOR_STORE`, or
-   * enrichment fills one store while retrieval reads another — and both
-   * report success throughout.
-   */
-  VECTOR_STORE: z.enum(["neo4j", "pgvector"]).default("pgvector"),
 
-  /** Required when VECTOR_STORE=pgvector; unused otherwise. */
-  DATABASE_URL: z.string().min(1).optional(),
 
   /**
    * Narrations enriched concurrently.
@@ -90,11 +84,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.LLM_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY) {
     throw new ConfigError("LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY");
   }
-  // Caught at boot rather than at the first write, which would be after the
-  // graph query and several minutes of apparent progress.
-  if (env.VECTOR_STORE === "pgvector" && !env.DATABASE_URL) {
-    throw new ConfigError("VECTOR_STORE=pgvector requires DATABASE_URL");
-  }
+
   // Embeddings always go through OpenRouter today — it is the only adapter.
   if (!env.OPENROUTER_API_KEY) {
     throw new ConfigError(

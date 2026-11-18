@@ -13,23 +13,24 @@ import {
   createAgent,
   createDb,
   createFixtureAgent,
-  createGraphClient,
   createModelClient,
   createOpenRouterEmbeddings,
+  createAgenticRetriever,
   createReranker,
   createRetriever,
   createVectorStore,
   type Agent,
   type Database,
-  type GraphClient,
   type LlmClient,
+  type VectorStore,
 } from "@ilmi/core";
 import type { Env } from "./config/env.ts";
 
 export interface Container {
   env: Env;
   db: Database;
-  graph: GraphClient;
+  /** Exposed so readiness can assert the store is POPULATED, not just reachable. */
+  vectors: VectorStore;
   llm: LlmClient;
   agent: Agent;
   /** Release pooled resources so in-flight work drains on shutdown. */
@@ -39,11 +40,6 @@ export interface Container {
 export function createContainer(env: Env): Container {
   const { db, close: closeDb } = createDb({ url: env.DATABASE_URL });
 
-  const graph = createGraphClient({
-    uri: env.NEO4J_URI,
-    user: env.NEO4J_USER,
-    password: env.NEO4J_PASSWORD,
-  });
 
   // Through the provider port, not a hard-wired vendor client. The port was
   // written and tested before this line was changed, which meant
@@ -67,9 +63,12 @@ export function createContainer(env: Env): Container {
     model: env.EMBEDDING_MODEL,
   });
 
-  // Vectors live outside the graph. The graph still answers what a narration
-  // IS; this answers what is similar to a question. See core/vectors.
-  const vectors = createVectorStore({ kind: env.VECTOR_STORE, graph, db });
+  // Qdrant answers "what is similar"; Postgres answers "what is this, and may
+  // it be cited". The ids are the join between them.
+  const vectors = createVectorStore({
+    url: env.QDRANT_URL,
+    ...(env.QDRANT_API_KEY ? { apiKey: env.QDRANT_API_KEY } : {}),
+  });
 
   // Off unless configured. See RERANK_PROVIDER — this changes which evidence
   // reaches an answer, so it is not on by default.
@@ -80,8 +79,8 @@ export function createContainer(env: Env): Container {
     appName: "Ilmi AI",
   });
 
-  const retriever = createRetriever({
-    graph,
+  const baseRetriever = createRetriever({
+    db,
     vectors,
     rerank: reranker,
     embed: async (text, role) => {
@@ -89,6 +88,19 @@ export function createContainer(env: Env): Container {
       return vector!;
     },
   });
+
+  // One search becomes several, plus expansion along what the corpus itself
+  // connects. Off by default: it multiplies model calls per question, and the
+  // single-shot behaviour is what every measurement so far was taken against.
+  const retriever = env.RETRIEVAL_ROUNDS > 0
+    ? createAgenticRetriever({
+        base: baseRetriever,
+        db,
+        llm,
+        maxRounds: env.RETRIEVAL_ROUNDS,
+        traversalLimit: env.TRAVERSAL_LIMIT,
+      })
+    : baseRetriever;
 
   // The real agent now. The fixture remains selectable because it is useful
   // for interface work with no model spend and no corpus — but it is no longer
@@ -98,11 +110,11 @@ export function createContainer(env: Env): Container {
   return {
     env,
     db,
-    graph,
+    vectors,
     llm,
     agent,
     async shutdown() {
-      await Promise.allSettled([graph.close(), closeDb()]);
+      await Promise.allSettled([closeDb()]);
     },
   };
 }

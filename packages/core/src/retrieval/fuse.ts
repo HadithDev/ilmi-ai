@@ -64,6 +64,15 @@ export interface KindHit {
   similarity: number;
   /** The text that matched, so an answer can show WHY this was retrieved. */
   text: string;
+
+  /* The gate's fields, carried from the vector payload so a candidate can be
+   * rejected before anything is spent on it. They must survive fusion: a
+   * narration surfaced by four kinds is one candidate, and dropping them here
+   * would mean gating after hydration, which is the expensive order. */
+  grade: string;
+  gradeAssessed: boolean;
+  rung: string;
+  tier: string;
 }
 
 export interface FusedHit {
@@ -77,6 +86,15 @@ export interface FusedHit {
   bestLanguage: string;
   /** Every kind that surfaced this narration. More kinds = stronger agreement. */
   kinds: VectorKind[];
+
+  /* Carried through from whichever hit was strongest. Identical across a
+   * narration's hits by construction — they are properties of the narration,
+   * not of the vector — so taking them from the best hit is not a choice
+   * between conflicting values. */
+  grade: string;
+  gradeAssessed: boolean;
+  rung: string;
+  tier: string;
 }
 
 /**
@@ -105,6 +123,10 @@ export function fuse(lists: Partial<Record<VectorKind, KindHit[]>>): FusedHit[] 
           bestText: hit.text,
           bestLanguage: hit.language,
           kinds: [kind],
+          grade: hit.grade,
+          gradeAssessed: hit.gradeAssessed,
+          rung: hit.rung,
+          tier: hit.tier,
         });
         return;
       }

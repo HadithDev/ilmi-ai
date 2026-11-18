@@ -21,10 +21,6 @@ const EnvSchema = z.object({
   // ── Neo4j ────────────────────────────────────────────────────────────────
   // Addressed by private DNS rather than IP. The upstream system hardcodes
   // its Redis IP in every task definition, which means replacing that box
-  // requires editing all of them; not repeating that here.
-  NEO4J_URI: z.string().min(1),
-  NEO4J_USER: z.string().min(1),
-  NEO4J_PASSWORD: z.string().min(1),
 
   // ── Models ───────────────────────────────────────────────────────────────
   /**
@@ -46,15 +42,15 @@ const EnvSchema = z.object({
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
 
   /**
-   * Where the vectors are.
+   * Qdrant, which holds every vector.
    *
-   * Defaults to Postgres. Neo4j stays selectable for local work, but it does
-   * not survive a single collection — see core/vectors/provider.ts. Changing
-   * this does NOT move any data: the new store is empty until the corpus is
-   * re-embedded into it, and a search against an empty store returns nothing
-   * while reporting perfect health.
+   * ⚠️ Pointing this at an empty or wrong instance is SILENT: an empty store
+   * returns no matches, the agent correctly refuses for want of evidence, and
+   * every health check passes. `/ready` therefore asserts a non-zero count
+   * rather than merely reaching the service.
    */
-  VECTOR_STORE: z.enum(["neo4j", "pgvector"]).default("pgvector"),
+  QDRANT_URL: z.string().url(),
+  QDRANT_API_KEY: z.string().min(1).optional(),
 
   /**
    * Whether retrieved candidates are reordered by a cross-encoder.
@@ -66,6 +62,26 @@ const EnvSchema = z.object({
    * empty expectation list, so a before/after number from it today would mean
    * nothing.
    */
+  /**
+   * Extra rounds of search after the first, each planned from what the
+   * previous ones found. 0 is single-shot — the behaviour everything measured
+   * so far was measured against.
+   *
+   * Capped low on purpose. An uncapped loop is how one question costs twenty
+   * dollars, and the marginal round is worth progressively less: if two
+   * rounds have not found the evidence, the corpus usually does not contain
+   * it, and saying so is a correct answer.
+   */
+  RETRIEVAL_ROUNDS: z.coerce.number().int().min(0).max(4).default(0),
+  /**
+   * Narrations traversal may add — kitab siblings and shared narrators.
+   *
+   * Unranked by construction: they arrive on the corpus's authority rather
+   * than by similarity to the question, so a large number dilutes the
+   * evidence instead of strengthening it.
+   */
+  TRAVERSAL_LIMIT: z.coerce.number().int().min(0).max(20).default(6),
+
   RERANK_PROVIDER: z.enum(["none", "openrouter"]).default("none"),
   /** Overridable so a cheaper or self-hosted model can be tried without a deploy. */
   RERANK_MODEL: z.string().min(1).optional(),

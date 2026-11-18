@@ -22,6 +22,20 @@
       "when": 1794943967897,
       "tag": "0002_hadith_embeddings",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794943968897,
+      "tag": "0003_corpus_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794943969897,
+      "tag": "0004_drop_hadith_embeddings",
+      "breakpoints": true
     }
   ]
 }

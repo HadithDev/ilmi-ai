@@ -12,11 +12,11 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { fnv1a } from "../graph/embeddings.ts";
+import { fnv1a, vectorKey } from "./key.ts";
 
-/** The key both stores build. Kept here so a change to either is a test diff. */
+/** The key every store builds, so a change to it is a test diff. */
 function key(hadithId: string, kind: string, language: string, text: string): string {
-  return `${hadithId}:${kind}:${language}:${fnv1a(text)}`;
+  return vectorKey(hadithId, kind, language, fnv1a(text));
 }
 
 describe("embedding key", () => {

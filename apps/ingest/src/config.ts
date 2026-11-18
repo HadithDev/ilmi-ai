@@ -13,9 +13,8 @@ const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 
-  NEO4J_URI: z.string().min(1),
-  NEO4J_USER: z.string().min(1),
-  NEO4J_PASSWORD: z.string().min(1),
+  /** Narrations land here; it is the corpus and the source of truth. */
+  DATABASE_URL: z.string().min(1),
 
   /**
    * Which broker to read from.

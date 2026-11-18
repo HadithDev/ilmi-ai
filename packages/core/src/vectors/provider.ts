@@ -1,45 +1,35 @@
 /**
- * Which store holds the vectors.
+ * Building the vector store.
  *
- * One switch, read once at wiring time — the same shape as the LLM provider,
- * and for the same reason: the choice is operational, not architectural, and
- * no call site should be able to tell which was made.
+ * One implementation, behind a port that briefly had three. That is not waste:
+ * the port is what made replacing Neo4j with pgvector, and pgvector with
+ * Qdrant, a config change and a re-embed rather than a rewrite — twice, in two
+ * days. It stays because the store will change again when books arrive at a
+ * scale where object-storage-backed indexes earn their keep.
  *
- * ⚠️ The two stores are NOT kept in sync. Switching means the new store is
- * empty until the corpus is re-embedded into it. That is cheap on purpose:
- * enrichment output is stored on the narration, so re-embedding costs about a
- * cent per million tokens and never a second model call. It is still a
- * deliberate operation, not a flag you flip and forget — a switch with no
- * re-embed behind it is a corpus that answers nothing, and the failure looks
- * exactly like an empty database.
+ * Both predecessors are gone rather than kept as options. A second store that
+ * nothing writes to is not a fallback; it is an empty database that answers
+ * every question with silence while reporting perfect health.
  */
 
-import type { Database } from "../db/client.ts";
-import type { GraphClient } from "../graph/driver.ts";
-import { createNeo4jVectorStore } from "./neo4j.ts";
-import { createPgVectorStore } from "./pgvector.ts";
+import { createQdrantVectorStore, type QdrantConfig } from "./qdrant.ts";
 import type { VectorStore } from "./types.ts";
 
-export type VectorStoreKind = "neo4j" | "pgvector";
+export interface VectorStoreConfig extends QdrantConfig {}
 
-export interface VectorStoreConfig {
-  kind?: VectorStoreKind;
-  graph: GraphClient;
-  db: Database;
+export function createVectorStore(config: VectorStoreConfig): VectorStore {
+  return createQdrantVectorStore(config);
 }
 
 /**
- * Defaults to `pgvector`.
+ * The store with its schema-creation hook exposed.
  *
- * Deliberately, because the graph store does not survive one collection:
- * every vector is 1,024 floats and `ilmi-neo4j` runs with a 1 GB page cache,
- * while Sahih Bukhari alone is ~208,000 vectors before HNSW overhead. Neo4j
- * remains selectable for local work against a graph with no Postgres beside
- * it, and as somewhere to fall back to if pgvector turns out to disappoint.
+ * Only the enrichment worker needs it — creating collections is a write-path
+ * concern, and the server should never be the thing that brings a store into
+ * existence.
  */
-export function createVectorStore(config: VectorStoreConfig): VectorStore {
-  const kind = config.kind ?? "pgvector";
-  return kind === "neo4j"
-    ? createNeo4jVectorStore(config.graph)
-    : createPgVectorStore(config.db);
+export function createVectorStoreWithSchema(
+  config: VectorStoreConfig,
+): VectorStore & { ensureSchema(): Promise<void> } {
+  return createQdrantVectorStore(config) as VectorStore & { ensureSchema(): Promise<void> };
 }

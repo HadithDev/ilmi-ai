@@ -21,6 +21,25 @@ export interface RetrievedHadith {
   reference: string;
   collection: string;
   grade: Grade;
+  /**
+   * Whether that grade is a judgement or an unset default.
+   *
+   * REQUIRED, and carried all the way to the citation. Upstream's column
+   * defaults to `sahih` and nothing writes it, so a citation that showed the
+   * grade without this would assert an authenticity nobody ever assessed.
+   * The agent hardcoded `false` here before this field existed, which was
+   * accidentally honest and would have stopped being so.
+   */
+  gradeAssessed: boolean;
+  /**
+   * `ai_checked` or `human_verified`, for the language that MATCHED — not
+   * whichever language happens to be present. Each is reviewed independently
+   * upstream, so an answer quoting the Urdu must not inherit the English's
+   * assurance.
+   */
+  verification?: string;
+  /** The kitab this sits in, where upstream had one. */
+  chapterName?: string;
   text: Partial<Record<Language, string>>;
   isnadText?: string;
   /** Combined relevance, after reranking. Not comparable across queries. */

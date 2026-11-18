@@ -16,8 +16,8 @@ import type { AppEnv } from "../app.ts";
 export const library = new Hono<AppEnv>();
 
 library.get("/library", async (c) => {
-  const { graph } = c.get("container");
-  const collections: CollectionHolding[] = await librarySummary(graph);
+  const { db } = c.get("container");
+  const collections: CollectionHolding[] = await librarySummary(db);
 
   const totals = collections.reduce(
     (acc, x) => ({

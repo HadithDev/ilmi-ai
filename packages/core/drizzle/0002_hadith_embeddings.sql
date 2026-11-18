@@ -1,59 +1,21 @@
--- Hadith vectors in Postgres.
+-- SUPERSEDED. This migration is intentionally empty.
 --
--- The extension itself is NOT created here. `CREATE EXTENSION vector` requires
--- rds_superuser and the `ilmi` role deliberately does not have it, so it is an
--- operator step run once:
+-- It created `hadith_embeddings`, a pgvector table that held the corpus for
+-- roughly a day before Qdrant replaced it. Migration 0004 drops that table, so
+-- the pair is a no-op end to end.
 --
---     CREATE EXTENSION IF NOT EXISTS vector;
+-- The content is removed rather than the file, for two reasons:
 --
--- This migration therefore fails loudly on a database where that has not
--- happened, which is the correct failure. A migration that silently created a
--- table with no vector column would leave a corpus indexed by nothing, and
--- nothing would report it until a search returned empty.
-
-CREATE TABLE IF NOT EXISTS "hadith_embeddings" (
-  "embedding_id"       text PRIMARY KEY,
-  "hadith_id"          text NOT NULL,
-  "kind"               varchar(16) NOT NULL,
-  "language"           varchar(8) NOT NULL,
-  "text"               text NOT NULL,
-  "vector"             vector(1024) NOT NULL,
-  "model"              text NOT NULL,
-  "enrichment_version" varchar(16) NOT NULL,
-  "updated_at"         timestamp with time zone DEFAULT now() NOT NULL
-);
-
--- Clearing a narration's vectors before re-deriving them is the hot path for
--- re-enrichment, and it is a plain equality lookup.
-CREATE INDEX IF NOT EXISTS "hadith_embeddings_hadith_idx"
-  ON "hadith_embeddings" ("hadith_id");
-
--- ── One HNSW index per kind, PARTIAL ────────────────────────────────────────
--- Not one index over the whole table. pgvector applies a WHERE clause AFTER
--- the index scan by default, so a filtered search over a shared index returns
--- fewer than k rows — sometimes none — without erroring. A partial index per
--- kind removes the filter from the query path entirely.
+--   1. The file cannot be deleted. Production has already applied it and the
+--      journal records it; removing the entry would make drizzle re-run every
+--      later migration.
+--   2. It required the `vector` extension, which only exists on the production
+--      instance because an operator created it by hand. Left as it was, every
+--      fresh database — a local container, a test harness, CI — failed here
+--      with a missing type, which is a hard stop for a migration that is about
+--      to be undone four steps later anyway.
 --
--- This also mirrors the shape the graph store had to adopt after all four of
--- its vector indexes were declared over one label and property: Neo4j kept the
--- first and skipped the other three WITHOUT ERROR, reporting ONLINE at 100%
--- while three of four kinds had no index at all.
---
--- vector_cosine_ops because the embedding model is trained for cosine
--- similarity. Using L2 here would not error; it would quietly rank differently
--- from every similarity figure recorded during development.
-CREATE INDEX IF NOT EXISTS "hadith_embeddings_hnsw_matn"
-  ON "hadith_embeddings" USING hnsw ("vector" vector_cosine_ops)
-  WHERE "kind" = 'matn';
+-- Production: this already ran; 0004 drops what it made.
+-- Anywhere else: nothing happens here, and nothing needs to.
 
-CREATE INDEX IF NOT EXISTS "hadith_embeddings_hnsw_question"
-  ON "hadith_embeddings" USING hnsw ("vector" vector_cosine_ops)
-  WHERE "kind" = 'question';
-
-CREATE INDEX IF NOT EXISTS "hadith_embeddings_hnsw_scenario"
-  ON "hadith_embeddings" USING hnsw ("vector" vector_cosine_ops)
-  WHERE "kind" = 'scenario';
-
-CREATE INDEX IF NOT EXISTS "hadith_embeddings_hnsw_summary"
-  ON "hadith_embeddings" USING hnsw ("vector" vector_cosine_ops)
-  WHERE "kind" = 'summary';
+SELECT 1;

@@ -15,10 +15,8 @@ import { loadEnv } from "./env.ts";
 /** Everything `loadEnv` needs, minus whatever a case is probing. */
 const BASE = {
   NODE_ENV: "development",
-  NEO4J_URI: "bolt://localhost:7687",
-  NEO4J_USER: "neo4j",
-  NEO4J_PASSWORD: "password",
   DATABASE_URL: "postgres://localhost:5432/ilmi",
+  QDRANT_URL: "http://localhost:6333",
   SESSION_SECRET: "x".repeat(32),
   OPENROUTER_API_KEY: "sk-or-test",
 } as const;
@@ -63,6 +61,19 @@ describe("loadEnv", () => {
     expect(() =>
       loadEnv({ ...BASE, NODE_ENV: "production", ILMI_FIXTURE_AGENT: "true" }),
     ).toThrow(/ILMI_FIXTURE_AGENT cannot be enabled in production/);
+  });
+
+  it("requires somewhere to search and something to search over", () => {
+    // Both are absolute. Without QDRANT_URL there are no vectors and every
+    // question is refused for want of evidence; without DATABASE_URL there is
+    // no narration to cite even when a vector matches. Neither failure is
+    // visible from outside — the system answers "I have no verified sources"
+    // in both cases, fluently and at 200 OK.
+    const { QDRANT_URL: _q, ...noQdrant } = BASE;
+    expect(() => loadEnv({ ...noQdrant })).toThrow(/QDRANT_URL/);
+
+    const { DATABASE_URL: _d, ...noDb } = BASE;
+    expect(() => loadEnv({ ...noDb })).toThrow(/DATABASE_URL/);
   });
 
   it("reports every invalid field at once, not just the first", () => {

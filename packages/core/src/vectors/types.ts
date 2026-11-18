@@ -23,7 +23,7 @@
  * the port in before the corpus is loaded means the move stays that cheap.
  */
 
-import type { HadithId, Language, VectorKind } from "@ilmi/contracts";
+import type { Grade, HadithId, Language, VectorKind } from "@ilmi/contracts";
 
 /** One stored vector, with enough provenance to detect a mixed index. */
 export interface StoredVector {
@@ -42,6 +42,25 @@ export interface StoredVector {
   model: string;
   /** Enrichment version the source text came from. */
   enrichmentVersion: string;
+
+  /**
+   * A stable hash of `text`, so the store can build its identifier without
+   * re-deriving one. Every store must produce the SAME key from it, which is
+   * what lets a corpus move between stores without being re-derived.
+   */
+  textHash: string;
+
+  /* ── The gate's fields ──────────────────────────────────────────────────
+   * Carried with the vector so a candidate can be rejected BEFORE anything is
+   * paid for it — a reranker call, a hydration round trip. They are a
+   * snapshot taken at enrichment time, which is sound only because a change
+   * to any of them upstream clears the enrichment marker and forces the
+   * narration to be re-derived. If that ever stops being true, these go
+   * stale silently and an ungradeable narration becomes citable. */
+  grade: Grade;
+  gradeAssessed: boolean;
+  rung: string;
+  tier: string;
 }
 
 export interface VectorWriteResult {
@@ -59,9 +78,21 @@ export interface VectorMatch {
   hadithId: HadithId;
   kind: VectorKind;
   language: Language;
-  /** Cosine similarity in [0,1]. Comparable within a kind, never across. */
+  /**
+   * Cosine similarity in [-1,1]. Comparable within a kind, never across.
+   *
+   * Qdrant returns this directly and it can legitimately be negative; do not
+   * assume [0,1]. Rank fusion only reads the ORDER, so the range matters only
+   * where a raw score is displayed.
+   */
   similarity: number;
   text: string;
+
+  /* The gate's fields, so a match can be judged without a lookup. */
+  grade: Grade;
+  gradeAssessed: boolean;
+  rung: string;
+  tier: string;
 }
 
 export interface VectorStore {

@@ -18,8 +18,6 @@
  */
 
 import {
-  applySchema,
-  createGraphClient,
   createModelClient,
   createOpenRouterEmbeddings,
   enrichHadith,
@@ -27,10 +25,11 @@ import {
   hadithNeedingEnrichment,
   recordEnrichment,
   createDb,
-  createVectorStore,
+  createVectorStoreWithSchema,
   type StoredVector,
 } from "@ilmi/core";
 import { HadithId } from "@ilmi/contracts";
+import { fnv1a } from "@ilmi/core";
 import { loadEnv } from "./config.ts";
 
 const env = loadEnv();
@@ -40,11 +39,7 @@ const log = (level: "info" | "warn" | "error", message: string, fields: object =
     JSON.stringify({ level, message, ...fields, worker: "enrich" }),
   );
 
-const graph = createGraphClient({
-  uri: env.NEO4J_URI,
-  user: env.NEO4J_USER,
-  password: env.NEO4J_PASSWORD,
-});
+
 
 const llm = createModelClient({
   provider: env.LLM_PROVIDER,
@@ -58,22 +53,20 @@ const embedder = createOpenRouterEmbeddings({
   model: env.EMBEDDING_MODEL,
 });
 
-await graph.ping();
-await applySchema(graph);
+// The corpus is the source of truth and the work queue; the vector store is
+// what this run derives from it.
+const { db, close: closeDb } = createDb({ url: env.DATABASE_URL, maxConnections: 4 });
 
-// Vectors go to the store the SERVER reads from. A mismatch here fills one
-// store while retrieval queries another, and both report success the whole
-// time — so the config refuses to boot without what the chosen store needs.
-const pg =
-  env.VECTOR_STORE === "pgvector" ? createDb({ url: env.DATABASE_URL!, maxConnections: 4 }) : null;
-const vectorStore = createVectorStore({
-  kind: env.VECTOR_STORE,
-  graph,
-  // Only reached when the kind is pgvector, which the config has already
-  // proven carries a DATABASE_URL.
-  db: pg?.db as never,
+const vectorStore = createVectorStoreWithSchema({
+  url: env.QDRANT_URL,
+  ...(env.QDRANT_API_KEY ? { apiKey: env.QDRANT_API_KEY } : {}),
 });
-log("info", "vector store selected", { store: vectorStore.name });
+
+// Created here rather than by a migration: the vector store is a DERIVED
+// artefact, meant to be droppable and rebuildable, so its schema has to be
+// able to recreate itself. Idempotent.
+await vectorStore.ensureSchema();
+log("info", "vector store ready", { store: vectorStore.name, url: env.QDRANT_URL });
 
 log("info", "enrichment worker started", {
   version: ENRICHMENT_VERSION,
@@ -141,10 +134,21 @@ async function one(row: Awaited<ReturnType<typeof hadithNeedingEnrichment>>[numb
     vector: vecs[i]!,
     model: embedder.model,
     enrichmentVersion: result.stored.enrichmentVersion,
+    // Derived here, so every store builds the same identifier from it and a
+    // corpus can move between stores without being re-derived.
+    textHash: fnv1a(unit.text),
+    // The gate's fields travel WITH the vector so retrieval can reject a
+    // candidate before paying for it. Safe only because a change to any of
+    // them upstream clears the enrichment marker (see corpus/upsert.ts) and
+    // this narration is re-derived.
+    grade: row.grade as StoredVector["grade"],
+    gradeAssessed: row.gradeAssessed,
+    rung: row.rung,
+    tier: row.tier,
   }));
 
   const written = await vectorStore.write(embedded);
-  await recordEnrichment(graph, row.hadithId, result.stored);
+  await recordEnrichment(db, row.hadithId, result.stored);
 
   vectors += written.written;
   enriched += 1;
@@ -159,7 +163,7 @@ try {
     const remaining = env.ENRICH_LIMIT ? env.ENRICH_LIMIT - enriched : PAGE;
     if (remaining <= 0) break;
 
-    const rows = await hadithNeedingEnrichment(graph, {
+    const rows = await hadithNeedingEnrichment(db, {
       ...(env.ENRICH_COLLECTION ? { collection: env.ENRICH_COLLECTION } : {}),
       ...(env.ENRICH_CHAPTER ? { chapterMatch: env.ENRICH_CHAPTER } : {}),
       version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
@@ -216,6 +220,5 @@ try {
     failureReasons: Object.fromEntries(failures),
   });
 } finally {
-  await graph.close();
-  if (pg) await pg.close();
+  await closeDb();
 }

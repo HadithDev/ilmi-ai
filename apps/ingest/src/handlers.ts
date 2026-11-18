@@ -8,34 +8,34 @@
 
 import {
   InboundEvent,
-  type RelationRetracted,
-  type RelationSignedOff,
-  type TafsirPublished,
-  type TafsirRetracted,
   type TranslationRetracted,
   type TranslationSignedOff,
-  type VerseHadithLinked,
-  type VerseHadithUnlinked,
-  type VersePublished,
 } from "@ilmi/contracts";
 import {
-  linkVerseHadith,
-  retractRelation,
-  retractTafsir,
+  IlmiError,
   retractTranslation,
-  unlinkVerseHadith,
-  upsertRelation,
-  upsertTafsir,
   upsertTranslation,
-  upsertVerse,
   ValidationError,
-  type GraphClient,
-  type ProjectionResult,
+  type Database,
 } from "@ilmi/core";
 
 export interface HandlerDeps {
-  graph: GraphClient;
+  db: Database;
   log: (level: "info" | "warn" | "error", message: string, fields?: object) => void;
+}
+
+/**
+ * An event whose projection has not been rebuilt since the graph was retired.
+ *
+ * Thrown rather than logged-and-acknowledged, deliberately. The queue's
+ * dead-letter queue is a holding pen: a rejected message stays there and can
+ * be replayed once the projection exists, whereas an acknowledged one is gone.
+ * Scripture has never been produced into this queue, so this costs nothing
+ * today — and if it starts being produced, the loudest possible failure is
+ * what we want rather than a corpus quietly missing its verses.
+ */
+export class NotMigratedError extends IlmiError {
+  readonly code = "projection_not_migrated";
 }
 
 /**
@@ -58,85 +58,48 @@ export async function handleEvent(deps: HandlerDeps, raw: unknown): Promise<void
       return onTranslationSignedOff(deps, event);
     case "translation.retracted":
       return onTranslationRetracted(deps, event);
-    case "relation.signed_off":
-      return onRelationSignedOff(deps, event);
-    case "relation.retracted":
-      return onRelationRetracted(deps, event);
     case "verse.published":
-      return onVersePublished(deps, event);
+      return notMigrated(deps, "verse.published", { verseKey: event.verseKey });
     case "tafsir.published":
-      return onTafsirPublished(deps, event);
+      return notMigrated(deps, "tafsir.published", { sectionId: event.sectionId });
     case "tafsir.retracted":
-      return onTafsirRetracted(deps, event);
+      return notMigrated(deps, "tafsir.retracted", { sectionId: event.sectionId });
     case "verse_hadith.linked":
-      return onVerseHadithLinked(deps, event);
+      return notMigrated(deps, "verse_hadith.linked", { linkId: event.linkId });
     case "verse_hadith.unlinked":
-      return onVerseHadithUnlinked(deps, event);
+      return notMigrated(deps, "verse_hadith.unlinked", { linkId: event.linkId });
+    case "relation.signed_off":
+      return notMigrated(deps, "relation.signed_off", { relationId: event.relationId });
+    case "relation.retracted":
+      return notMigrated(deps, "relation.retracted", { relationId: event.relationId });
   }
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Scripture
+ * Scripture — no projection since the graph was retired
+ *
+ * Verses, tafsir and verse-hadith links lived only in Neo4j. They were never
+ * retrievable — the retriever searches hadith vectors and nothing else — and
+ * nothing has ever produced them into this queue, so retiring the graph loses
+ * no data that exists.
+ *
+ * They are the Qur'an and tafsir corpora, second and third in the mission, so
+ * this is a gap to close rather than a decision. Until it is closed these
+ * reject loudly into the dead-letter queue instead of being acknowledged, so
+ * the day something does produce them, nothing is lost.
  * ────────────────────────────────────────────────────────────────────────── */
 
-/**
- * Describe a projection outcome without turning routine waiting into noise.
- *
- * `held` has to stay distinguishable from both success and failure. A
- * verse-hadith link whose hadith is not signed off yet will be held for months
- * and that is correct behaviour; logging it as an error would bury the
- * failures that matter, and logging it as applied would hide a real gap.
- */
-function logProjection(
-  { log }: HandlerDeps,
-  result: ProjectionResult,
-  what: string,
-  fields: object,
-): void {
-  if (result === "applied") log("info", `${what} applied`, fields);
-  else if (result === "stale") log("info", `skipped: stale version`, { what, ...fields });
-  else log("info", `held: dependency not yet ingested`, { what, ...fields });
-}
-
-async function onVersePublished(deps: HandlerDeps, event: VersePublished): Promise<void> {
-  // No grade gate here, and none is possible: the Qur'anic text is not a
-  // transmitted report and has no chain to assess. It is the one thing in the
-  // corpus that needs no authenticity filter.
-  const result = await upsertVerse(deps.graph, event);
-  logProjection(deps, result, "verse", { verseKey: event.verseKey, version: event.version });
-}
-
-async function onTafsirPublished(deps: HandlerDeps, event: TafsirPublished): Promise<void> {
-  const result = await upsertTafsir(deps.graph, event);
-  logProjection(deps, result, "tafsir", {
-    sectionId: event.sectionId,
-    verseKey: event.verseKey,
-    edition: event.edition.name,
-    reviewState: event.provenance.reviewState,
-  });
-}
-
-async function onTafsirRetracted(deps: HandlerDeps, event: TafsirRetracted): Promise<void> {
-  await retractTafsir(deps.graph, event.sectionId);
-  deps.log("info", "tafsir retracted", { sectionId: event.sectionId });
-}
-
-async function onVerseHadithLinked(deps: HandlerDeps, event: VerseHadithLinked): Promise<void> {
-  const result = await linkVerseHadith(deps.graph, event);
-  logProjection(deps, result, "verse-hadith link", {
-    linkId: event.linkId,
-    verseKey: event.verseKey,
-    hadithId: event.hadithId,
-  });
-}
-
-async function onVerseHadithUnlinked(deps: HandlerDeps, event: VerseHadithUnlinked): Promise<void> {
-  await unlinkVerseHadith(deps.graph, event.linkId);
-  deps.log("info", "verse-hadith link removed", { linkId: event.linkId });
+function notMigrated({ log }: HandlerDeps, what: string, fields: object): never {
+  log("error", `${what}: no projection since the graph was retired`, fields);
+  throw new NotMigratedError(
+    `${what} has no projection. Verses and tafsir lived in Neo4j and have not ` +
+      "been rebuilt in Postgres. The message is rejected rather than dropped so " +
+      "it can be replayed from the dead-letter queue once they are.",
+  );
 }
 
 async function onTranslationSignedOff(
-  { graph, log }: HandlerDeps,
+  { db, log }: HandlerDeps,
   event: TranslationSignedOff,
 ): Promise<void> {
   // The authenticity gate. Ingestion is the first of two checks — retrieval
@@ -150,7 +113,7 @@ async function onTranslationSignedOff(
     return;
   }
 
-  const applied = await upsertTranslation(graph, event);
+  const applied = await upsertTranslation(db, event);
 
   if (!applied) {
     // Not an error. A redelivered or out-of-order event is expected traffic on
@@ -175,10 +138,10 @@ async function onTranslationSignedOff(
 }
 
 async function onTranslationRetracted(
-  { graph, log }: HandlerDeps,
+  { db, log }: HandlerDeps,
   event: TranslationRetracted,
 ): Promise<void> {
-  await retractTranslation(graph, event.hadithId, event.language);
+  await retractTranslation(db, event.hadithId, event.language);
   log("info", "translation retracted", {
     hadithId: event.hadithId,
     language: event.language,
@@ -186,22 +149,4 @@ async function onTranslationRetracted(
   });
 }
 
-async function onRelationSignedOff(
-  { graph, log }: HandlerDeps,
-  event: RelationSignedOff,
-): Promise<void> {
-  await upsertRelation(graph, event);
-  log("info", "relation applied", {
-    relationId: event.relationId,
-    type: event.type,
-    reviewedBy: event.reviewedBy,
-  });
-}
 
-async function onRelationRetracted(
-  { graph, log }: HandlerDeps,
-  event: RelationRetracted,
-): Promise<void> {
-  await retractRelation(graph, event.relationId);
-  log("info", "relation retracted", { relationId: event.relationId });
-}

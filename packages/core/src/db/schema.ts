@@ -21,6 +21,8 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
+  integer,
   vector,
   text,
   timestamp,
@@ -169,61 +171,157 @@ export const feedback = pgTable(
   (table) => [index("feedback_kind_idx").on(table.kind, table.createdAt)],
 );
 
-/**
- * Hadith vectors.
+/* ────────────────────────────────────────────────────────────────────────────
+ * The corpus
  *
- * Postgres rather than Neo4j, and the reason is capacity rather than taste.
- * Each vector is 1,024 floats — 4 KB — and `ilmi-neo4j` runs with a 1 GB page
- * cache against a 2 GB heap. Sahih Bukhari alone is ~208,000 vectors before
- * HNSW overhead, so the graph breaks at ONE collection, not at six.
+ * Narrations live here, not in the graph. The move is what lets the Neo4j
+ * service be switched off: it was holding two unrelated jobs at once — the
+ * landing zone for narrations arriving from upstream, and the vector index —
+ * and neither is what a graph database is for.
  *
- * This table holds only what similarity search needs. The narration itself,
- * its grade, tier, rung, kitab and narrators stay in the graph — a vector
- * store answers "what is similar", the graph answers "what is this and may it
- * be cited", and `hadithId` is the join between them. It is deliberately not a
- * foreign key: the graph is the other side, and a dangling id is handled by
- * the retriever's hydrate step, which already drops ids it cannot resolve.
+ * What a graph IS for is traversal, and the traversal retrieval actually needs
+ * turns out to be one or two hops: other narrations in the same kitab, what
+ * else a narrator transmitted, the verse a narration comments on. Those are
+ * joins. Deep chain analysis — whether two isnads share a link, whether a
+ * chain is sound end to end — is many hops and genuinely wants a graph, but it
+ * is a research feature rather than a retrieval one, and Postgres has
+ * recursive CTEs if it comes to that.
  *
- * ⚠️ `CREATE EXTENSION vector` needs rds_superuser and is therefore NOT in a
- * migration — see 0002. The migration assumes the extension exists and fails
- * loudly if it does not, which is the right failure: a silent fallback would
- * mean a corpus indexed by nothing.
- */
-export const hadithEmbeddings = pgTable(
-  "hadith_embeddings",
+ * This table is the SOURCE OF TRUTH. The vector index is derived from it and
+ * disposable: Qdrant can be dropped and rebuilt from these rows without
+ * re-ingesting from upstream and — crucially — without paying for enrichment
+ * again, because the enrichment output is stored here too.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+export const hadiths = pgTable(
+  "hadiths",
   {
+    /** Upstream's id. Stable across re-syncs, which is what makes replay work. */
+    hadithId: text("hadith_id").primaryKey(),
+    /** Synthesised as `collection + conventionalId`; upstream stores no such string. */
+    reference: text("reference").notNull(),
+    collection: text("collection").notNull(),
     /**
-     * Deterministic, matching the key the graph store used:
-     * `hadithId:kind:language:hash(text)`. Re-embedding the same text updates
-     * in place instead of adding a second row — a narration has several
-     * `question` vectors distinguished by nothing but their text.
+     * The kitab. Optional because upstream keeps it in different columns per
+     * book — Nasai in `chapterName`, Bukhari behind `bookVolumeId` — and a
+     * collection can arrive with no topical structure at all.
      */
-    embeddingId: text("embedding_id").primaryKey(),
-    hadithId: text("hadith_id").notNull(),
-    /** matn · question · scenario · summary. */
-    kind: varchar("kind", { length: 16 }).notNull(),
-    language: varchar("language", { length: 8 }).notNull(),
-    /** The text that produced the vector, shown to explain why a hit matched. */
-    text: text("text").notNull(),
+    chapterName: text("chapter_name"),
     /**
-     * 1,024 dimensions, fixed. A store holding two widths makes cosine
-     * distance meaningless with nothing failing, so the width is in the type.
+     * `collection::chapterName`. Scoped by collection because "The Book Of
+     * Fasting" exists in several and they are different kitabs with different
+     * contents. This is the key kitab-sibling traversal joins on.
      */
-    vector: vector("vector", { dimensions: 1024 }).notNull(),
-    /** Recorded so a store holding two models is detectable rather than wrong. */
-    model: text("model").notNull(),
-    enrichmentVersion: varchar("enrichment_version", { length: 16 }).notNull(),
+    chapterKey: text("chapter_key"),
+    chapterNumber: integer("chapter_number"),
+
+    /**
+     * ⚠️ Upstream's column DEFAULTS to 'sahih' and nothing writes it after
+     * import, so an ungraded narration is indistinguishable from a graded one.
+     * `gradeAssessed` carries that fact — a citation must be able to admit it.
+     */
+    grade: varchar("grade", { length: 32 }).notNull(),
+    gradeAssessed: boolean("grade_assessed").notNull().default(false),
+
+    /** The epistemic ladder. A hadith is `transmitted`; see adr-005. */
+    rung: varchar("rung", { length: 24 }).notNull().default("transmitted"),
+    /** `sovereign` or `fed`. Fed material may never be cited as evidence. */
+    tier: varchar("tier", { length: 16 }).notNull().default("sovereign"),
+
+    // ── Enrichment state ───────────────────────────────────────────────────
+    // Here rather than alongside the vectors, deliberately. Enrichment is the
+    // only genuinely expensive step — one model call per narration — so its
+    // output must outlive whichever vector store is current. A store migration
+    // then costs a re-embed, never a re-enrich.
+    enrichmentVersion: varchar("enrichment_version", { length: 16 }),
+    enrichmentModel: text("enrichment_model"),
+    enrichedAt: timestamp("enriched_at", { withTimezone: true }),
+    enrichmentPayload: jsonb("enrichment_payload"),
+
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    // Clearing a narration's vectors before re-deriving them is the hot path
-    // for re-enrichment.
-    index("hadith_embeddings_hadith_idx").on(table.hadithId),
-    // The HNSW indexes are PARTIAL, one per kind — see 0002. Drizzle cannot
-    // express a partial index with an operator class, so they live in the
-    // migration rather than here. Do not add a whole-table HNSW index: it
-    // would be chosen over the partial ones and reintroduce the filtering
-    // problem they exist to avoid.
+    index("hadiths_collection_idx").on(table.collection),
+    // Kitab-sibling traversal: "what else did the compiler group with this?"
+    index("hadiths_chapter_idx").on(table.chapterKey),
+    // The enrichment worker's selection predicate.
+    index("hadiths_enrichment_idx").on(table.enrichmentVersion),
+  ],
+);
+
+/**
+ * One row per narration per language.
+ *
+ * Normalised rather than `matn_ar`/`matn_en`/`matn_ur` columns, because
+ * **ingestion is per translation, not per hadith**: each language is reviewed
+ * independently upstream, so a narration fills in its languages over months
+ * and a missing language is normal rather than an error. Columns would have
+ * made that a table of mostly-nulls and made "which languages do we have?" a
+ * query over column emptiness.
+ */
+export const hadithTranslations = pgTable(
+  "hadith_translations",
+  {
+    hadithId: text("hadith_id")
+      .notNull()
+      .references(() => hadiths.hadithId, { onDelete: "cascade" }),
+    language: varchar("language", { length: 8 }).notNull(),
+    /** The narration text itself. */
+    matn: text("matn").notNull(),
+    /** The chain, where upstream separates it. Often absent. */
+    isnad: text("isnad"),
+    /**
+     * Upstream's row version. The ingest path refuses an equal or lower
+     * version, so a redelivery is not an update — which is what makes the
+     * queue safely at-least-once.
+     */
+    version: integer("version").notNull().default(0),
+    /**
+     * `ai_checked` or `human_verified`, PER LANGUAGE. The English of a
+     * narration can be human-verified while its Urdu is only machine-checked,
+     * and an answer quoting the Urdu must not inherit the English's assurance.
+     */
+    verification: varchar("verification", { length: 16 }),
+    signedOffBy: text("signed_off_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.hadithId, table.language] }),
+    index("hadith_translations_language_idx").on(table.language),
+  ],
+);
+
+/**
+ * Narrators, and who transmitted what.
+ *
+ * 2,875 narrators and 34,153 transmission links are already scraped and have
+ * never been loaded anywhere. The one-hop use — "what else did this narrator
+ * transmit?" — is a join and belongs here. Multi-hop chain analysis is a later
+ * question, and a recursive CTE or a reintroduced graph can answer it then.
+ */
+export const narrators = pgTable("narrators", {
+  narratorId: text("narrator_id").primaryKey(),
+  name: text("name"),
+  nameEnglish: text("name_english"),
+});
+
+export const hadithNarrators = pgTable(
+  "hadith_narrators",
+  {
+    hadithId: text("hadith_id")
+      .notNull()
+      .references(() => hadiths.hadithId, { onDelete: "cascade" }),
+    narratorId: text("narrator_id")
+      .notNull()
+      .references(() => narrators.narratorId, { onDelete: "cascade" }),
+    /** Position in the chain. Order is the whole meaning of an isnad. */
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.hadithId, table.narratorId, table.position] }),
+    // "What else did this narrator transmit?" — the one-hop traversal.
+    index("hadith_narrators_narrator_idx").on(table.narratorId),
   ],
 );
 
@@ -232,4 +330,6 @@ export type Session = typeof sessions.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Feedback = typeof feedback.$inferSelect;
-export type HadithEmbedding = typeof hadithEmbeddings.$inferSelect;
+export type Hadith = typeof hadiths.$inferSelect;
+export type HadithTranslation = typeof hadithTranslations.$inferSelect;
+export type Narrator = typeof narrators.$inferSelect;

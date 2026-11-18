@@ -1,0 +1,79 @@
+name: OIDC debug
+
+# Prints the OIDC subject claim this repository presents to AWS. Nothing else —
+# it makes no AWS call, so it cannot fail for an AWS reason.
+#
+# ── Why this exists ─────────────────────────────────────────────────────────
+# `configure-aws-credentials` fails with
+#
+#     Not authorized to perform sts:AssumeRoleWithWebIdentity
+#
+# whenever the role's trust policy has no `sub` pattern matching what GitHub
+# actually sent — and the error never says what was sent, so there is nothing
+# to compare against. The two hadith repositories assume the same role through
+# the same policy successfully, which leaves the subject claim as the only
+# variable.
+#
+# Three things make the claim differ from the obvious `repo:OWNER/REPO:...`:
+#   * the patterns are CASE-SENSITIVE, and the claim carries GitHub's canonical
+#     spelling of owner and repository, not the one in the git remote
+#   * a renamed or transferred repository still accepts `git push` through a
+#     redirect, while the claim carries the NEW canonical name
+#   * an organisation or repository can customise the subject claim template,
+#     which can drop the `repo:` prefix entirely
+#
+# ── Safety ──────────────────────────────────────────────────────────────────
+# The ID token is a short-lived credential. This decodes the payload and prints
+# five named claims; it never prints the token or its signature.
+#
+# Delete this workflow once the trust policy is fixed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  subject:
+    name: Show the subject claim
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request an ID token and print only its identifying claims
+        run: |
+          set -euo pipefail
+
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::No ID token endpoint. 'permissions: id-token: write' is missing."
+            exit 1
+          fi
+
+          token=$(curl -sS \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
+            | jq -r '.value // empty')
+
+          if [ -z "$token" ]; then
+            echo "::error::The token endpoint returned no value."
+            exit 1
+          fi
+
+          python3 - "$token" <<'PY'
+          import base64, json, sys
+
+          # Payload only. Printing the token would leak a usable credential.
+          parts = sys.argv[1].split(".")
+          if len(parts) < 2:
+              sys.exit("the token is not a JWT")
+          payload = parts[1] + "=" * (-len(parts[1]) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+
+          print("── what this repository presents to AWS ──")
+          for key in ("sub", "aud", "repository", "repository_owner", "ref"):
+              print("  %-18s %r" % (key, claims.get(key)))
+          print()
+          print("The trust policy on githubActionsDeployRole needs a StringLike")
+          print("pattern under token.actions.githubusercontent.com:sub that matches")
+          print("the 'sub' above. Comparison is CASE-SENSITIVE.")
+          PY
