@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 # Known issues
@@ -167,6 +167,18 @@ when memory is nominally available. Mitigated rather than fixed: `maxmemory` is 
 1024 MiB container, so a worst-case copy-on-write fork still fits, and the node has ~21 GiB free.
 The real fix is `sysctl vm.overcommit_memory=1` on the host — which needs SSM or SSH, and
 [[#No way to reach the container instance]] applies.
+
+### A newly registered Cloud Map name is not immediately connectable
+Registering a service-discovery instance publishes the A record quickly and **a task started
+within the next few minutes can still fail to connect**. Observed 2026-11-18: `ilmi-enrich` resolved
+`qdrant.ilmi.internal` to the correct address and got `ECONNREFUSED`, while Qdrant's own ECS health
+check reported HEALTHY throughout. A TCP probe from an identical container minutes later found the
+port open, and a re-run of the same task succeeded with no change to any configuration.
+
+It reads exactly like a firewall problem and is not one, which is the expensive part: the obvious
+next step is editing a security group that was never wrong. Before changing anything, run a TCP
+probe from a one-off task on the same cluster and compare against a datastore known to work —
+`redis.ilmi.internal:6379` is the control, since nothing uses it in production.
 
 ### Datastore ports are unreachable across nodes
 `neo4j.ilmi.internal:7687` and `redis.ilmi.internal:6379` work today only because every task runs
