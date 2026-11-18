@@ -168,27 +168,33 @@ when memory is nominally available. Mitigated rather than fixed: `maxmemory` is 
 The real fix is `sysctl vm.overcommit_memory=1` on the host — which needs SSM or SSH, and
 [[#No way to reach the container instance]] applies.
 
-### A newly registered Cloud Map name is not immediately connectable
-Registering a service-discovery instance publishes the A record quickly and **a task started
-within the next few minutes can still fail to connect**. Observed 2026-11-18: `ilmi-enrich` resolved
-`qdrant.ilmi.internal` to the correct address and got `ECONNREFUSED`, while Qdrant's own ECS health
-check reported HEALTHY throughout. A TCP probe from an identical container minutes later found the
-port open, and a re-run of the same task succeeded with no change to any configuration.
+### Fixed: datastore ports were unreachable across nodes
+This note predicted its own incident, and the prediction was better than the first diagnosis.
 
-It reads exactly like a firewall problem and is not one, which is the expensive part: the obvious
-next step is editing a security group that was never wrong. Before changing anything, run a TCP
-probe from a one-off task on the same cluster and compare against a datastore known to work —
-`redis.ilmi.internal:6379` is the control, since nothing uses it in production.
+A second container instance now exists (`i-060107e663cbf9fe3`, 172.31.31.14) alongside the
+original (`i-0117cd502d3804700`, 172.31.7.232). `ilmi-qdrant` runs on the first. Every task that
+ECS placed on the second failed with `ECONNREFUSED` reaching `qdrant.ilmi.internal:6333`, while
+Qdrant's own health check reported HEALTHY throughout — because the node security group
+`sg-07bfa9b7dc305e18a` admitted only TCP 32768-65535 from the ALB's group and **had no
+self-referencing rule**.
 
-### Datastore ports are unreachable across nodes
-`neo4j.ilmi.internal:7687` and `redis.ilmi.internal:6379` work today only because every task runs
-on the same single EC2 instance. The node's security group (`sg-07bfa9b7dc305e18a`) admits **only**
-TCP 32768-65535 from the ALB's security group — it has no self-referencing rule — so a server task
-placed on a second node could not reach a datastore on the first. `infra/aws/sync-discovery.sh`
-would still publish a correct address, so it resolves and then times out, which reads as the
-datastore being down rather than as a firewall.
-Both host-path volumes have the same single-node assumption: data does not follow a task to another
-instance. Fix both before adding a node — see `infra/ecs/README.md`.
+Fixed 2026-11-18 by adding one: tcp 0-65535 from `sg-07bfa9b7dc305e18a` to itself
+(`sgr-0f08e159f5f227b1e`).
+
+**What made it expensive was the intermittency, and the wrong lesson I drew from it.** A TCP probe
+from a one-off task found the port open and I concluded the earlier failure had been DNS
+propagation settling. It had not — the probe simply happened to land on the same node as Qdrant,
+and the failures landed on the other one. Placement is invisible in the error, so the same
+configuration appears to work and fail at random.
+
+**The diagnostic**: when a service-discovery name resolves correctly and still refuses the
+connection, compare `tasks[0].containerInstanceArn` for the failing task against the datastore's
+own. If they differ, it is the firewall, not the name.
+
+Still true and still unfixed: both host-path volumes assume one node. Qdrant's storage and the
+retired Neo4j's data do not follow a task to another instance, so if ECS ever places `ilmi-qdrant`
+on the second node it will come up **empty** — healthy, reachable and answering nothing, which is
+this system's signature failure. See `infra/ecs/README.md`.
 
 ### No isnad chains
 0 of 12,367 narrations have one. 2,875 narrators and 34,153 links are already scraped for Nasai and
