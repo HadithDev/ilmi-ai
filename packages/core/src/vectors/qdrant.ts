@@ -45,7 +45,7 @@
 
 import { HadithId, Language, VectorKind, type Grade } from "@ilmi/contracts";
 import { IlmiError } from "../errors.ts";
-import { VECTOR_DIMENSIONS } from "../graph/schema.ts";
+import { VECTOR_DIMENSIONS } from "./dimensions.ts";
 import { vectorKey } from "./key.ts";
 import type { StoredVector, VectorMatch, VectorStore, VectorWriteResult } from "./types.ts";
 

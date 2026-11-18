@@ -68,6 +68,7 @@ does not serve the current phase does not go in.
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size |
 | [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event |
 | [[adr-011-vector-store-split]] | Vectors move to pgvector; the graph keeps what a citation is made of |
+| [[adr-012-retire-the-graph]] | **Supersedes 002 and 011.** Postgres is the corpus, Qdrant the index, Neo4j is gone |
 
 ## Related
 

@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-11-17
+updated: 2026-11-18
 ---
 
 # Decision register
@@ -21,6 +21,7 @@ advocacy, not a decision record.
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size | Uniformity · recall on books · a simpler worker | **implemented** |
 | [[adr-010-book-scoped-enrichment]] | Enrichment is book-scoped, triggered by `book.sync_completed` | Freshness for a trickle · producer simplicity · statelessness | accepted · **not built** (A5) |
 | **Vectors leave the graph for pgvector** | Neo4j's 1 GB page cache breaks at ONE collection: Bukhari alone is ~208k vectors. Split behind a port; graph keeps what a citation is made of | A dedicated store would scale two orders further; vectors and narrations can now disagree | [[adr-011-vector-store-split]] |
+| **Retire Neo4j entirely** | One index must serve hadith AND books, or cross-corpus ranking cannot be fused honestly. What was left in the graph — narrations, the version ledger, the work queue — is relational | Multi-hop isnad analysis; the Verse and Tafsir corpora have no projection at all | [[adr-012-retire-the-graph]] |
 
 ## Open questions, not yet decided
 

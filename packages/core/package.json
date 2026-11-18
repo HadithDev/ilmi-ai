@@ -19,7 +19,6 @@
     "@anthropic-ai/sdk": "^0.120.0",
     "@ilmi/contracts": "workspace:*",
     "drizzle-orm": "^0.45.2",
-    "neo4j-driver": "^5.27.0",
     "postgres": "^3.4.9",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.25.2"

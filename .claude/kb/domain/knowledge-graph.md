@@ -1,9 +1,14 @@
 ---
 title: The knowledge graph — nodes, edges, rungs and tiers
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 # The knowledge graph
+
+> **⚠️ Neo4j is retired.** Narrations live in Postgres (`packages/core/src/corpus/`) and vectors in
+> Qdrant (`packages/core/src/vectors/qdrant.ts`). The graph package has been deleted. Anything
+> below describing Cypher, bolt, `:Hadith` nodes or `NEO4J_*` configuration is a record of how this
+> used to work, not of how it works. See [[adr-012-retire-the-graph]].
 
 Neo4j holds the corpus. It is **derived and disposable** — every node is rebuildable by replaying
 the sources, which is why a schema change is a rebuild rather than a migration.

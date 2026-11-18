@@ -1,9 +1,14 @@
 ---
 title: High-level system diagram
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 # High-level system diagram
+
+> **⚠️ Neo4j is retired.** Narrations live in Postgres (`packages/core/src/corpus/`) and vectors in
+> Qdrant (`packages/core/src/vectors/qdrant.ts`). The graph package has been deleted. Anything
+> below describing Cypher, bolt, `:Hadith` nodes or `NEO4J_*` configuration is a record of how this
+> used to work, not of how it works. See [[adr-012-retire-the-graph]].
 
 Dashed boxes are **not built**. See [[roadmap]] for which phase each belongs to.
 

@@ -234,12 +234,14 @@ Encoded in the code and worth knowing before you touch it.
 
 **Silent failures — the class to suspect first when something returns empty rather than erroring**
 
-- **The bolt driver drops `undefined` map entries** rather than sending null, so Neo4j rejects the
-  statement for a missing parameter. Always `?? null`.
-- **A full-text index over properties nothing writes returns no rows and reports ONLINE at 100%.**
-  Indistinguishable from an empty corpus. `schema.test.ts` guards the property names.
-- **`CREATE … IF NOT EXISTS` can never *repair* a wrong index** — which is exactly what makes it
-  safe to run on every boot. `applySchema` detects full-text drift and drops before recreating.
+- **An index whose filter never matches returns no rows and reports healthy.** Qdrant's default
+  `full_scan_threshold` was measured giving **24% recall** on a filtered `kind` search — no error,
+  just missing evidence. Four collections, one per kind, remove the filter entirely. Neo4j had the
+  same bug in another shape and so did pgvector; three stores, three times.
+- **An empty vector store answers every question with a fluent refusal.** `/ready` therefore
+  asserts `count() > 0` rather than mere reachability.
+- **drizzle's `sql` template expands a JS array into a TUPLE**, so `= ANY($1::text[])` fails with
+  "cannot cast type record to text[]". Use an `IN` list — `corpus/queries.ts` has `inList`.
 - **Postgres aborts a transaction on a constraint violation**, and catching the exception in
   JavaScript does not un-abort it. Use `ON CONFLICT`, not try/catch, inside a caller's transaction.
 
@@ -254,9 +256,14 @@ bun test              # unit tests
 bun run dev           # server on :3000
 ```
 
-The server needs `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`, `DATABASE_URL`, `SESSION_SECRET`
-and `OPENROUTER_API_KEY`. Nothing connects at boot, so dummy values are enough to exercise routes
-— except `SESSION_SECRET`, which must be 32 characters.
+The server needs `DATABASE_URL`, `QDRANT_URL`, `SESSION_SECRET` and `OPENROUTER_API_KEY`. Nothing
+connects at boot, so dummy values are enough to exercise routes — except `SESSION_SECRET`, which
+must be 32 characters.
+
+**Neo4j is gone.** Narrations live in Postgres (`packages/core/src/corpus/`) and vectors in Qdrant
+(`packages/core/src/vectors/`); the graph package has been deleted and `neo4j-driver` is no longer
+a dependency. Traversal — kitab siblings, shared narrators — is a join in `corpus/queries.ts`. See
+`adr-012`. Do not reintroduce a graph without superseding that ADR.
 
 **One model key, and it is OpenRouter's.** It serves chat and embeddings alike, and embeddings have
 no second adapter, so `loadEnv` requires it whatever `LLM_PROVIDER` says. `ANTHROPIC_API_KEY` is

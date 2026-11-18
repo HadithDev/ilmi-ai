@@ -19,6 +19,7 @@
  * match an Arabic matn at all.
  */
 
+import { VECTOR_DIMENSIONS } from "../vectors/dimensions.ts";
 import { EmbeddingError, type EmbedOptions, type EmbeddingProvider } from "./types.ts";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/embeddings";
@@ -29,7 +30,14 @@ const ENDPOINT = "https://openrouter.ai/api/v1/embeddings";
  * every stored vector valid.
  */
 export const DEFAULT_EMBEDDING_MODEL = "baai/bge-m3";
-export const BGE_M3_DIMENSIONS = 1024;
+/**
+ * Re-exported, not redefined.
+ *
+ * This used to be its own `= 1024` beside a comment saying it must equal the
+ * store's width. Nothing checked, so a model change would have produced an
+ * index of mixed widths where cosine distance is noise and nothing errors.
+ */
+export const BGE_M3_DIMENSIONS = VECTOR_DIMENSIONS;
 
 /**
  * Texts per request.

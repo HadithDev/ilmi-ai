@@ -1,9 +1,14 @@
 ---
 title: Ingestion — how the corpus gets here
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 # Ingestion
+
+> **⚠️ Neo4j is retired.** Narrations live in Postgres (`packages/core/src/corpus/`) and vectors in
+> Qdrant (`packages/core/src/vectors/qdrant.ts`). The graph package has been deleted. Anything
+> below describing Cypher, bolt, `:Hadith` nodes or `NEO4J_*` configuration is a record of how this
+> used to work, not of how it works. See [[adr-012-retire-the-graph]].
 
 Everything in the graph is derived from the Hadith Translation system. Nothing is authored here.
 Design reasoning for the trust model is in [[adr-005-epistemic-typing]]; the contract of record is

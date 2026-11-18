@@ -9,7 +9,7 @@
  *
  * Run this on day one, and again on the first arm64 image:
  *
- *   NEO4J_URI=bolt://localhost:7687 NEO4J_USER=neo4j NEO4J_PASSWORD=... \
+ *   DATABASE_URL=postgres://... QDRANT_URL=http://localhost:6333 \
  *     bun run scripts/smoke-infra.ts
  *
  * If it fails, the fallback is cheap: the same Hono code runs unchanged on
@@ -17,7 +17,10 @@
  * Node-coupled framework.
  */
 
-import { createGraphClient } from "@ilmi/core";
+import { sql } from "drizzle-orm";
+import { createDb, createVectorStore } from "@ilmi/core";
+
+const sqlOne = sql`SELECT 1`;
 
 type State = "ok" | "fail" | "skip";
 const results: Array<{ check: string; state: State; detail: string }> = [];
@@ -50,17 +53,27 @@ function requireEnv(): { uri: string; user: string; password: string } {
 
 console.log(`bun ${Bun.version} on ${process.platform}/${process.arch}\n`);
 
-await check("neo4j-driver: connect", async () => {
-  const graph = createGraphClient(requireEnv());
+await check("postgres: connect", async () => {
+  const { db, close } = createDb({ url: process.env.DATABASE_URL ?? "", maxConnections: 1 });
   try {
-    await graph.ping();
-    const rows = await graph.read<{ version: string }>(
-      "CALL dbms.components() YIELD versions RETURN versions[0] AS version",
-    );
-    return `connected, Neo4j ${rows[0]?.version ?? "unknown"}`;
+    await db.execute(sqlOne);
+    return "reachable";
   } finally {
-    await graph.close();
+    await close();
   }
+});
+
+await check("qdrant: reachable and populated", async () => {
+  // Not merely reachable. An empty store answers every question with no
+  // matches, the agent refuses for want of evidence, and every health check
+  // passes — so the only useful smoke test is whether it holds anything.
+  const vectors = createVectorStore({
+    url: process.env.QDRANT_URL ?? "",
+    ...(process.env.QDRANT_API_KEY ? { apiKey: process.env.QDRANT_API_KEY } : {}),
+  });
+  const n = await vectors.count();
+  if (n === 0) throw new Error("reachable but EMPTY — nothing can be cited");
+  return `${n} vectors`;
 });
 
 await check("neo4j-driver: vector index support", async () => {

@@ -15,7 +15,8 @@
  * successful bootstrap is evidence about the deployed worker and not just
  * about this script.
  *
- * ORDER IS LOAD-BEARING: quran, then hadith, then tafsir, then links. Tafsir
+ * ORDER WAS LOAD-BEARING when every stage had a projection: quran, then
+ * hadith, then tafsir, then links. Only hadith has one now. Tafsir
  * attaches to a verse and a link needs both endpoints; running out of order
  * leaves them held rather than applied. The default order below is correct.
  */
@@ -37,7 +38,27 @@ import {
 } from "./upstream.ts";
 
 type Stage = "quran" | "hadith" | "tafsir" | "links";
+/**
+ * Stages this runner knows about, and the order they must run in.
+ *
+ * ⚠️ Only `hadith` has a projection. Verses, tafsir and verse-hadith links
+ * lived in Neo4j; since it was retired their handlers reject to the
+ * dead-letter queue, so a live run that touched them would die on the first
+ * row. They stay listed because `--dry-run --only quran` still validates
+ * thousands of real upstream rows against the contract, which is worth
+ * keeping — but they are no longer reachable by default.
+ */
 const STAGE_ORDER: Stage[] = ["quran", "hadith", "tafsir", "links"];
+
+/**
+ * What a run with no `--only` does.
+ *
+ * Just `hadith`. The default used to be every stage in STAGE_ORDER, which
+ * after the graph was retired meant a default live run died on the first
+ * verse before ever reaching the hadith it was invoked for — and the comment
+ * above it still claimed the order was load-bearing and correct.
+ */
+const DEFAULT_STAGES: Stage[] = ["hadith"];
 
 interface Options {
   dryRun: boolean;
@@ -68,7 +89,7 @@ function parseArgs(argv: string[]): Options {
   const only = flag("only");
   const stages = only
     ? (only.split(",").map((s) => s.trim()) as Stage[])
-    : STAGE_ORDER;
+    : DEFAULT_STAGES;
 
   for (const stage of stages) {
     if (!STAGE_ORDER.includes(stage)) {

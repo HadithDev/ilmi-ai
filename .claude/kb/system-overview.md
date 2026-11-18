@@ -1,6 +1,6 @@
 ---
 title: System overview — read this first
-updated: 2026-11-15
+updated: 2026-11-18
 ---
 
 # System overview
@@ -40,7 +40,7 @@ the same evidence** — never by keeping two versions of the truth.
 Hadith Translation (the source)
    │  operator picks ONE book, per-book sync run
    ▼
-PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► Neo4j
+PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► Qdrant
    │                                         │            graph + vectors
    │ book.sync_completed                     │
    └──────────────────────────► reconcile ───┤
@@ -52,7 +52,7 @@ PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► 
                      web · website · (telegram, mobile later)  ◄───┘
 
 Postgres: accounts · conversations · feedback   ← the irreplaceable half
-Neo4j:    the corpus                            ← derived, disposable, replayable
+Qdrant:    the corpus                            ← derived, disposable, replayable
 ```
 
 ## The four rules
@@ -75,7 +75,7 @@ Stated in full in `CLAUDE.md`; repeated here because everything else follows fro
 | What phase we are in, what not to build yet | [[roadmap]] |
 | How to work in this repo without going off-plan | [[working-agreement]] |
 | Node labels, edges, rungs and tiers | [[knowledge-graph]] |
-| How a book gets from upstream into the graph | [[ingestion]] |
+| How a book gets from upstream into the corpus | [[ingestion]] |
 | How embeddings are made and stored | [[enrichment]] |
 | How a question becomes an answer | [[retrieval]] · [[guardrails]] |
 | Why something is the way it is | [[decision-register]] |
@@ -85,7 +85,7 @@ Stated in full in `CLAUDE.md`; repeated here because everything else follows fro
 
 ## Honest status
 
-The corpus, the graph, the ingestion path and the epistemic model are **built and exercised against
+The corpus, the corpus, the ingestion path and the epistemic model are **built and exercised against
 production data**. Everything that turns the corpus into an answer — embeddings, enrichment,
 retrieval, the agent — is **specified and unbuilt**. `POST /v1/ask` returns 501.
 
