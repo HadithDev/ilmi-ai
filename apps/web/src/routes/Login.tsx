@@ -7,9 +7,10 @@ import { ApiError } from "../lib/api";
 /**
  * Sign in.
  *
- * A single centred panel on the same dark ground as the app. No illustration,
- * no marketing copy — someone arriving here wants to get in, and the product's
- * argument is made on the public site rather than on its login form.
+ * A single centred panel on the same parchment ground as the app. No
+ * illustration, no marketing copy — someone arriving here wants to get in, and
+ * the product's argument is made on the public site rather than on its login
+ * form.
  */
 export function Login() {
   const { signIn } = useAuth();
@@ -35,19 +36,19 @@ export function Login() {
   }
 
   return (
-    <div className="opening-light flex min-h-dvh items-center justify-center bg-ground px-6">
+    <div className="flex min-h-dvh items-center justify-center bg-ground px-6">
       <div className="w-full max-w-sm">
         <div className="rise mb-10 flex flex-col items-center gap-3 text-accent">
           <Mark size={28} />
           <span className="font-reading text-2xl tracking-tight text-ink">Ilmi</span>
-          <p className="text-center text-sm text-ink-faint">
+          <p className="text-center text-sm text-ink-muted">
             Answers from verified ahadith, with every claim cited.
           </p>
         </div>
 
         <form
           onSubmit={onSubmit}
-          className="rise space-y-4 rounded-lg border border-line bg-surface p-6"
+          className="rise space-y-4 rounded-xl border border-line bg-surface p-6"
           style={{ animationDelay: "100ms" }}
         >
           <Field
@@ -71,7 +72,7 @@ export function Login() {
           {error && (
             <p
               role="alert"
-              className="rounded border border-rubric/40 bg-rubric-wash px-3 py-2 text-xs text-rubric"
+              className="rounded-lg bg-rubric-wash px-3 py-2 text-xs text-rubric"
             >
               {error}
             </p>
@@ -81,10 +82,10 @@ export function Login() {
             type="submit"
             disabled={busy || !email || !password}
             className={cn(
-              "flex w-full items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm transition-colors",
+              "flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm transition-colors",
               busy || !email || !password
                 ? "bg-raised text-ink-faint"
-                : "bg-accent text-ground hover:bg-accent-bright",
+                : "bg-accent text-surface hover:bg-accent-bright",
             )}
           >
             {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
@@ -94,9 +95,9 @@ export function Login() {
 
         {/* There is no public sign-up. Saying so beats leaving people hunting
             for a link that does not exist. */}
-        <p className="mt-6 text-center text-xs text-ink-faint">
+        <p className="label mt-6 text-center">
           Accounts are created by an operator. Run{" "}
-          <code className="font-mono text-ink-muted">bun run seed</code> for a local one.
+          <code className="rounded bg-raised px-1 py-0.5 font-mono text-ink-muted">bun run seed</code> for a local one.
         </p>
       </div>
     </div>
@@ -124,7 +125,7 @@ function Field({
     <div>
       <label
         htmlFor={id}
-        className="mb-1.5 block font-mono text-[0.6875rem] tracking-widest text-ink-faint uppercase"
+        className="label mb-1.5 block"
       >
         {label}
       </label>
@@ -136,8 +137,8 @@ function Field({
         autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
         className={cn(
-          "w-full rounded border border-line bg-inset px-3 py-2 text-sm text-ink",
-          "transition-colors placeholder:text-ink-faint focus:border-accent/60 focus:outline-none",
+          "w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink",
+          "transition-colors placeholder:text-ink-faint focus:border-line-strong",
         )}
       />
     </div>

@@ -3,9 +3,9 @@
  *
  * ─── The idea ──────────────────────────────────────────────────────────────
  * Inverted hierarchy. In most applications the interface is expressive and the
- * content is neutral; here the interface is austere, cool and recessive so
- * that quoted scripture — the only thing on screen that was not generated — is
- * the only element with warmth, size and presence.
+ * content is neutral; here the interface is austere and recessive so that
+ * quoted scripture — the only thing on screen that was not generated — is the
+ * only element with warmth, size and presence.
  *
  * Two temperatures, and the boundary between them carries meaning:
  *
@@ -15,51 +15,103 @@
  * A reader should be able to tell those apart from across the room, without
  * reading a word.
  *
+ * ─── Why the page is light ─────────────────────────────────────────────────
+ * This was a dark interface, and dark made the two-temperature idea easy: any
+ * warm tone glows against near-black. It also made the product read as an
+ * instrument — a terminal — when what it is is a reference work. Ivory is the
+ * ground the corpus was actually written on, and it costs nothing, because the
+ * warm/cool relationship is RELATIVE: on paper, scripture goes darker and
+ * warmer than the chrome rather than brighter. Both themes are complete; the
+ * light one leads.
+ *
  * ─── The palette ───────────────────────────────────────────────────────────
  * Every hue has a source in the manuscript tradition rather than being picked
  * for effect:
  *
- *   ground     iron-gall ink, dried — near-black with a green cast
- *   celadon    malachite, the green pigment; interaction and focus
- *   bone       aged paper; scripture only, never chrome
+ *   parchment  the ground; aged, never pure white
+ *   iron-gall  the ink — near-black, faintly warm, never a true grey
+ *   malachite  the green pigment; interaction and focus
  *   vermilion  rubrication — the red scribes used for marks and gradings
  *
- * Vermilion is deliberately scarce. It marks authenticity gradings and nothing
- * else, so it never competes with the semantic red used for genuine errors.
+ * ─── The chromatic budget ──────────────────────────────────────────────────
+ * Deliberately tiny, and it is a budget rather than a palette: emphasis comes
+ * from type, weight and position, never from colour. Malachite is permitted in
+ * exactly five roles and nowhere else:
+ *
+ *   1. focus                 the ring, everywhere
+ *   2. the active citation   marker and its card, while pointed at
+ *   3. the send control      the one button that commits
+ *   4. a link's underline    on hover only
+ *   5. the mark              the isnad glyph, as brand identity
+ *
+ * It was previously spent in eleven different roles across thirty-seven
+ * declarations, which is the same as having no accent at all: when everything
+ * is marked, the mark stops meaning anything.
+ *
+ * Vermilion is scarcer still. It marks authenticity gradings and nothing else,
+ * so it never competes with the semantic red used for genuine errors.
  */
 
 :root {
-  /* ── Ground and surfaces (cool) ─────────────────────────────────────── */
-  --ground: #0a0e0d;
-  --surface: #101615;
-  --surface-raised: #161e1c;
-  --surface-inset: #0d1211;
+  color-scheme: light;
 
-  --line: #1e2b28;
-  --line-strong: #2b3b37;
+  /* ── Ground and surfaces (cool) ─────────────────────────────────────── */
+  /* Parchment, not white. A pure-white ground under a serif reading face
+     glares, and nothing in this corpus was ever written on one. */
+  --ground: #f8f6f1;
+  --surface: #fdfcf9;
+  /* The selected conversation, a hover, the ground behind an inactive
+     citation numeral. At #f2efe7 this stood 1.06:1 off the page — a selected
+     row that read as switched off. */
+  --surface-raised: #eae5d6;
+  --surface-inset: #fdfcf9;
+
+  --line: #e7e2d8;
+  --line-strong: #d2ccbe;
 
   /* ── Chrome text (cool) ─────────────────────────────────────────────── */
-  --ink: #e3ebe8;
-  --ink-muted: #8fa39d;
-  --ink-faint: #5c6d68;
+  /*
+     Warm-biased neutrals. A true grey on parchment reads as a mistake — the
+     eye sees the ground's warmth and the ink's lack of it as mismatched stock.
+
+     MEASURED against both the ground (#f8f6f1) and the raised surface
+     (#fdfcf9), worst case first:
+
+       ink         15.95 : 1
+       ink-muted    7.20 : 1   (AAA for body text)
+       ink-faint    4.55 : 1   (AA for body text)
+
+     `--ink-faint` is the one that matters here. An earlier pass set it to
+     #9b968c and excused it in this comment as "decorative and large text
+     only" — and then `.label` used it for the source count, the evidence
+     heading, every "Cited for" line and the fatwa disclaimer. That is not
+     decoration, it is the product's own disclaimers, and it was shipping at
+     2.73:1 against a 4.5:1 requirement. A token is only as quiet as the
+     loudest thing written in it. */
+  --ink: #1c1b18;
+  --ink-muted: #56524a;
+  --ink-faint: #767064;
 
   /* ── Scripture (warm) — hadith text only, never chrome ──────────────── */
-  --scripture: #f0e5d0;
-  --scripture-muted: #c4b294;
+  /* Darker AND warmer than the chrome ink, so the quoted text is the heaviest
+     thing on the page. On the dark theme this inverts to lighter and warmer;
+     the relationship is what carries, not the absolute value. */
+  --scripture: #2a2013;
+  --scripture-muted: #6b5c42;
 
-  /* ── Celadon — interaction, focus, active state ─────────────────────── */
-  --accent: #7fb69e;
-  --accent-bright: #9fd0ba;
-  --accent-dim: #3f5f53;
-  --accent-wash: #14211d;
+  /* ── Malachite — focus, active citation, send, link underline ───────── */
+  --accent: #2f6b55;
+  --accent-bright: #24543f;
+  --accent-dim: #a8ccbe;
+  --accent-wash: #e8f0ec;
 
   /* ── Vermilion — authenticity gradings only ─────────────────────────── */
-  --rubric: #d4623f;
-  --rubric-wash: #24140f;
+  --rubric: #a8401f;
+  --rubric-wash: #f9ece6;
 
   /* ── Semantic (kept distinct from rubric on purpose) ────────────────── */
-  --danger: #e05252;
-  --warning: #d9a05b;
+  --danger: #b3261e;
+  --warning: #8a5a0b;
 
   /* ── Type ───────────────────────────────────────────────────────────── */
   --font-ui: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
@@ -90,51 +142,94 @@
   --radius: 5px;
   --radius-lg: 8px;
 
-  /* Shadows stay nearly invisible. On a dark ground, separation comes from
-     a hairline border; a soft drop shadow just fogs the surface. */
-  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-overlay: 0 8px 32px rgb(0 0 0 / 0.6);
+  /* Separation comes from a hairline and from space, never from a drop
+     shadow. One shadow exists, for things that genuinely float above the
+     page — a menu, a dialog — and nothing else may use it. */
+  --shadow-raised: none;
+  --shadow-overlay: 0 10px 34px rgb(28 27 24 / 0.11), 0 1px 2px rgb(28 27 24 / 0.07);
 
-  --rail-width: 26rem;
+  --rail-width: 25rem;
   --measure: 68ch;
 }
 
 /**
- * Light theme.
+ * Dark.
  *
- * Not an inversion. The two-temperature idea has to survive, so the ground
- * becomes cool paper and scripture becomes a deeper, warmer ink — the warm/cool
- * relationship holds even though both values move.
+ * Not an inversion — a second complete design. Iron-gall ink dried on the
+ * page is the ground; scripture becomes the lighter, warmer value so the same
+ * relationship holds in reverse. Malachite lifts to stay legible on it, and
+ * vermilion desaturates, because a saturated red on near-black vibrates.
+ *
+ * Declared twice on purpose: once for an unstamped document following the OS
+ * (guarded so an explicit light choice still wins) and once for the attribute
+ * the toggle writes.
  */
-:root[data-theme="light"] {
-  --ground: #f4f6f5;
-  --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --surface-inset: #eef1f0;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
 
-  --line: #dde4e1;
-  --line-strong: #c3cfcb;
+    --ground: #0e1211;
+    --surface: #141a18;
+    --surface-raised: #202a26;
+    --surface-inset: #0b0f0e;
 
-  --ink: #0e1614;
-  --ink-muted: #4d5c58;
-  --ink-faint: #7b8b86;
+    --line: #222e2a;
+    --line-strong: #32433d;
 
-  --scripture: #2a2013;
-  --scripture-muted: #6b5c42;
+    --ink: #e6ece9;
+    --ink-muted: #96a7a1;
+    --ink-faint: #7b8d87;
 
-  --accent: #2f7a62;
-  --accent-bright: #1f5c49;
-  --accent-dim: #a8ccbe;
-  --accent-wash: #e6f0ec;
+    --scripture: #f2e7d2;
+    --scripture-muted: #c8b797;
 
-  --rubric: #a8401f;
-  --rubric-wash: #f7e9e4;
+    --accent: #7fb69e;
+    --accent-bright: #a3d4bd;
+    --accent-dim: #3f5f53;
+    --accent-wash: #16241f;
 
-  --danger: #b91c1c;
-  --warning: #92610f;
+    --rubric: #d4785a;
+    --rubric-wash: #261511;
 
-  --shadow-raised: 0 1px 2px rgb(16 30 26 / 0.06);
-  --shadow-overlay: 0 8px 32px rgb(16 30 26 / 0.12);
+    --danger: #e06a6a;
+    --warning: #d9a05b;
+
+    --shadow-raised: none;
+    --shadow-overlay: 0 10px 34px rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ground: #0e1211;
+  --surface: #141a18;
+  --surface-raised: #202a26;
+  --surface-inset: #0b0f0e;
+
+  --line: #222e2a;
+  --line-strong: #32433d;
+
+  --ink: #e6ece9;
+  --ink-muted: #96a7a1;
+  --ink-faint: #7b8d87;
+
+  --scripture: #f2e7d2;
+  --scripture-muted: #c8b797;
+
+  --accent: #7fb69e;
+  --accent-bright: #a3d4bd;
+  --accent-dim: #3f5f53;
+  --accent-wash: #16241f;
+
+  --rubric: #d4785a;
+  --rubric-wash: #261511;
+
+  --danger: #e06a6a;
+  --warning: #d9a05b;
+
+  --shadow-raised: none;
+  --shadow-overlay: 0 10px 34px rgb(0 0 0 / 0.55);
 }
 
 /* ── Base ─────────────────────────────────────────────────────────────── */
@@ -163,8 +258,9 @@ body {
 /**
  * Focus.
  *
- * Celadon, always visible, never removed. Keyboard navigation is how a
- * screen-reader user and a power user both move through a dense interface.
+ * Malachite — reserved role 1. Always visible, never removed. Keyboard
+ * navigation is how a screen-reader user and a power user both move through a
+ * dense interface.
  */
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -180,6 +276,23 @@ body {
 /* Numerals line up in columns wherever they are compared. */
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/**
+ * The one label style.
+ *
+ * Was eighteen separate mono / uppercase / wide-tracked labels — "Question",
+ * "Evidence", "Recent", "Narration", "English" — which is a device used as a
+ * tic: when every label shouts, the eye stops reading any of them and starts
+ * seeing texture. One quiet class now covers all of them, in the UI face at
+ * reading case. Mono survives only where the glyphs are DATA a reader may
+ * compare or copy: a reference line, a citation numeral, a grade.
+ */
+.label {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--ink-faint);
+  letter-spacing: 0.01em;
 }
 
 /**

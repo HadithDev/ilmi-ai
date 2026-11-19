@@ -32,20 +32,12 @@
   --font-mono: var(--font-mono);
 }
 
-/* Dark is the default; the attribute exists so a toggle can pin either. */
-:root:not([data-theme="light"]) {
-  color-scheme: dark;
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
 /**
  * Page-load reveal.
  *
- * One orchestrated entrance rather than motion scattered through the UI.
- * The interface is meant to feel like an instrument settling into place, not
- * an app performing for you.
+ * One orchestrated entrance rather than motion scattered through the UI. The
+ * interface should feel like an instrument settling into place, not an app
+ * performing for you. Nothing else in the product animates on scroll.
  */
 @keyframes rise {
   from {
@@ -63,18 +55,53 @@
 }
 
 /**
- * The one piece of texture on the page.
+ * The reading column.
  *
- * A very faint vertical gradient behind the conversation column, so the
- * reading area feels lit rather than flat. Barely perceptible by design — at
- * the point it is noticeable it has become decoration.
+ * Deliberately bare. This used to paint a faint tinted wash (dark) and then a
+ * lighter centred sheet (light) behind the text. The wash was a stain on
+ * parchment, and the sheet was worse: it is centred in the SCROLL AREA while
+ * the text is laid out in a grid beside a 256px nav, so its two edges cut
+ * visible vertical seams down the page that line up with nothing. The ground
+ * is already the paper.
  */
 .reading-ground {
-  background-image: radial-gradient(
-    ellipse 80% 60% at 50% 0%,
-    color-mix(in oklab, var(--accent) 4%, transparent),
-    transparent 70%
-  );
+  background: var(--ground);
+}
+
+/**
+ * The salawat ligature (U+FDFA ﷺ).
+ *
+ * Amiri draws it roughly twice the height of the surrounding Latin text, so
+ * inside a 1.7 line-height paragraph it lands on the line above — legibly
+ * broken, on the one surface that must not look broken. CSS cannot size a
+ * single character, so `AnswerProse` splits it out and this sizes the span.
+ * Scripture blocks are left alone: they are already set large enough to hold
+ * it.
+ */
+.salawat {
+  font-size: 0.6em;
+  line-height: 1;
+  display: inline-block;
+  vertical-align: 0.1em;
+}
+
+/**
+ * Links.
+ *
+ * Underlined, in the body ink. Colour is not spent on links — malachite has
+ * five reserved roles (see tokens.css) and "this is a link" is a job an
+ * underline has always done better anyway.
+ */
+.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-color 0.15s ease;
+}
+.link:hover {
+  text-decoration-color: var(--accent);
 }
 
 /* Scrollbars, quieted. A dense interface with loud scrollbars reads as noisy. */

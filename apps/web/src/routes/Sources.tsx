@@ -41,7 +41,7 @@ export function Sources({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="min-h-dvh bg-ground text-ink">
-      <header className="flex h-12 items-center border-b border-line bg-surface px-3">
+      <header className="flex h-12 items-center border-b border-line px-3">
         <button
           type="button"
           onClick={onBack}
@@ -62,7 +62,7 @@ export function Sources({ onBack }: { onBack: () => void }) {
         </div>
 
         {error && (
-          <p className="mx-auto mt-12 max-w-md rounded border border-line bg-surface px-4 py-3 text-center text-sm text-ink-muted">
+          <p className="mx-auto mt-12 max-w-md rounded-lg bg-raised px-4 py-3 text-center text-sm text-ink-muted">
             {error}
           </p>
         )}
@@ -74,7 +74,7 @@ export function Sources({ onBack }: { onBack: () => void }) {
         )}
 
         {data && all.length === 0 && (
-          <p className="mx-auto mt-16 max-w-lg rounded border border-line bg-surface px-5 py-6 text-center text-ink-muted">
+          <p className="mx-auto mt-16 max-w-lg rounded-lg bg-raised px-5 py-6 text-center text-ink-muted">
             The shelf is empty. Nothing has been ingested, so Ilmi cannot answer from anything —
             and will say so rather than answering from memory.
           </p>
@@ -91,7 +91,7 @@ export function Sources({ onBack }: { onBack: () => void }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search collections"
-                className="w-full rounded-full border border-line bg-surface py-2.5 ps-10 pe-4 text-sm text-ink placeholder:text-ink-faint focus:border-accent-dim focus:outline-none"
+                className="w-full rounded-full border border-line bg-surface py-2.5 ps-10 pe-4 text-sm text-ink placeholder:text-ink-faint focus:border-line-strong"
               />
             </label>
 
@@ -121,7 +121,7 @@ export function Sources({ onBack }: { onBack: () => void }) {
                 className="mx-auto h-6 w-full max-w-lg"
                 style={{
                   background:
-                    "linear-gradient(to bottom, rgba(0,0,0,0.45), rgba(0,0,0,0))",
+                    "linear-gradient(to bottom, color-mix(in oklab, var(--ink) 18%, transparent), transparent)",
                 }}
               />
 
@@ -131,16 +131,14 @@ export function Sources({ onBack }: { onBack: () => void }) {
                 {shown ? (
                   <div>
                     <p className="font-reading text-lg text-scripture">{shown.name}</p>
-                    <p className="mt-1 font-mono text-[0.6875rem] tracking-wider text-ink-faint">
+                    <p className="mt-1 font-mono text-[0.6875rem] text-ink-faint">
                       {shown.hadithCount.toLocaleString()} ahadith ·{" "}
                       {shown.translationCount.toLocaleString()} translations ·{" "}
                       {shown.enrichedCount.toLocaleString()} searchable
                     </p>
                   </div>
                 ) : (
-                  <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
-                    Hover a volume
-                  </p>
+                  <p className="label">Hover a volume</p>
                 )}
               </div>
             </section>
@@ -148,17 +146,17 @@ export function Sources({ onBack }: { onBack: () => void }) {
             <Totals totals={data.totals} />
 
             <section className="mt-14" aria-label="Holdings">
-              <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
+              <p className="label">
                 Browse · {matches.length} of {all.length}
               </p>
-              <ul className="mt-4 divide-y divide-line overflow-hidden rounded border border-line">
+              <ul className="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-line">
                 {matches.map((c, i) => (
                   <HoldingRow key={c.name} index={i + 1} holding={c} />
                 ))}
               </ul>
             </section>
 
-            <p className="mt-10 text-center text-xs text-ink-faint">
+            <p className="label mx-auto mt-10 max-w-[60ch] text-center">
               Collections are added as they pass verification upstream. What is not on this shelf
               cannot be cited, and Ilmi will decline rather than answer without it.
             </p>
@@ -177,13 +175,13 @@ function Totals({ totals }: { totals: LibraryResponse["totals"] }) {
     { label: "Searchable", value: totals.enriched },
   ];
   return (
-    <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded border border-line bg-line sm:grid-cols-4">
+    <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line sm:grid-cols-4">
       {items.map((i) => (
         <div key={i.label} className="bg-surface px-5 py-4 text-center">
-          <dd className="font-reading text-2xl text-ink">{i.value.toLocaleString()}</dd>
-          <dt className="mt-1 font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
-            {i.label}
-          </dt>
+          <dd className="font-reading text-2xl tabular-nums text-ink">
+            {i.value.toLocaleString()}
+          </dd>
+          <dt className="label mt-1">{i.label}</dt>
         </div>
       ))}
     </dl>
@@ -206,17 +204,17 @@ function HoldingRow({ holding, index }: { holding: CollectionHolding; index: num
       />
       <div className="min-w-0 flex-1">
         <p className="font-reading text-base text-scripture">{holding.name}</p>
-        <p className="mt-0.5 font-mono text-[0.625rem] tracking-wider text-ink-faint">
+        <p className="mt-0.5 font-mono text-[0.625rem] text-ink-faint">
           AR {holding.byLanguage.ar.toLocaleString()} · EN {holding.byLanguage.en.toLocaleString()}{" "}
           · UR {holding.byLanguage.ur.toLocaleString()}
           {holding.chapterCount > 0 && ` · ${holding.chapterCount} kitabs`}
         </p>
       </div>
       <div className="text-end">
-        <p className="font-reading text-lg text-ink">{holding.hadithCount.toLocaleString()}</p>
-        <p className="font-mono text-[0.625rem] tracking-widest text-ink-faint uppercase">
-          ahadith
+        <p className="font-reading text-lg tabular-nums text-ink">
+          {holding.hadithCount.toLocaleString()}
         </p>
+        <p className="label">ahadith</p>
       </div>
       {partial && (
         // Stated, never hidden: a narration without embeddings is in the graph

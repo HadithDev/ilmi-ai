@@ -53,9 +53,12 @@ export function AnswerProse({
         >
           {renderWithMarkers(paragraph, activeCitation, onCitationHover)}
           {streaming && paragraphIndex === paragraphs.length - 1 && (
+            // Ink, not malachite. A blinking accent-coloured caret spends the
+            // one reserved colour on "still typing", which is the least
+            // important thing on the page.
             <span
               aria-hidden
-              className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-pulse bg-accent"
+              className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-pulse bg-ink-faint"
             />
           )}
         </p>
@@ -64,15 +67,34 @@ export function AnswerProse({
   );
 }
 
-/** Split prose on `[n]` markers and render each as a reference. */
+/**
+ * Split prose on `[n]` markers and render each as a reference.
+ *
+ * The marker was a bordered, tinted, accent-coloured box — four signals for
+ * one numeral, repeated a dozen times a paragraph, which speckled the prose
+ * and broke the line. It is now a plain raised numeral on a quiet ground; the
+ * reserved malachite appears only on the one the reader is pointing at, which
+ * is the moment the tie to the margin actually matters.
+ */
 function renderWithMarkers(
   paragraph: string,
   activeCitation: number | null,
   onHover: (index: number | null) => void,
 ) {
-  const parts = paragraph.split(/(\[\d+\])/g);
+  // Two things are lifted out of the run of text: reference markers, and the
+  // salawat ligature, which Amiri draws at about twice the height of the
+  // surrounding Latin and which therefore lands on the line above.
+  const parts = paragraph.split(/(\[\d+\]|[\uFDFA\uFDFB])/g);
 
   return parts.map((part, index) => {
+    if (part === "\uFDFA" || part === "\uFDFB") {
+      return (
+        <span key={index} className="salawat">
+          {part}
+        </span>
+      );
+    }
+
     const match = /^\[(\d+)\]$/.exec(part);
     if (!match) return <Fragment key={index}>{part}</Fragment>;
 
@@ -91,10 +113,10 @@ function renderWithMarkers(
           onBlur={() => onHover(null)}
           aria-label={`Source ${marker}`}
           className={cn(
-            "rounded-[2px] border px-[3px] py-px font-mono text-[0.5625rem] tabular transition-colors",
+            "rounded-[3px] px-[4px] py-px font-mono text-[0.625rem] tabular transition-colors",
             activeCitation === marker
-              ? "border-accent bg-accent text-ground"
-              : "border-accent/30 bg-accent-wash text-accent hover:border-accent/70",
+              ? "bg-accent text-surface"
+              : "bg-raised text-ink-muted hover:text-ink",
           )}
         >
           {marker}

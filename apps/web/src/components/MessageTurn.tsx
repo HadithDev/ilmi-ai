@@ -1,4 +1,4 @@
-import { BookOpen, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import type { Citation } from "@ilmi/contracts";
 import { AnswerProse } from "./AnswerProse";
@@ -6,14 +6,6 @@ import { SourceCard, type CardCitation } from "./SourceCard";
 import { TraversalTrace } from "./TraversalTrace";
 import type { Turn } from "../lib/conversation";
 
-/**
- * One exchange: the question, the answer, and the evidence in the margin.
- *
- * The evidence column is not an appendix — it is what the answer is made of,
- * so it sits alongside rather than beneath. Below `xl` it folds under the
- * prose instead of hiding in a drawer, because evidence behind a panel is
- * evidence nobody reads.
- */
 /** Stable key per citation, whatever kind it is. */
 function citationKey(citation: Citation): string {
   switch (citation.kind) {
@@ -73,36 +65,42 @@ function toCard(citation: Citation): CardCitation {
   }
 }
 
+/**
+ * One exchange: the question, the answer, and the evidence in the margin.
+ *
+ * The evidence column is not an appendix — it is what the answer is made of,
+ * so it sits alongside rather than beneath. Below `xl` it folds under the
+ * prose instead of hiding in a drawer, because evidence behind a panel is
+ * evidence nobody reads.
+ *
+ * ── What changed ───────────────────────────────────────────────────────────
+ * The question carried a "QUESTION" eyebrow above it and the source count sat
+ * in a label flanked by two horizontal rules. Both were labelling things that
+ * label themselves: a large serif line at the top of a turn is a question, and
+ * a count does not need to be centred between rules to be read. Removing them
+ * takes two full-width devices out of every turn.
+ */
 export function MessageTurn({ turn }: { turn: Turn }) {
   const [active, setActive] = useState<number | null>(null);
+
+  const sourceLine =
+    turn.citations.length > 0
+      ? `${turn.citations.length} verified source${turn.citations.length === 1 ? "" : "s"}`
+      : turn.streaming
+        ? "Searching the corpus"
+        : "No sources";
 
   return (
     <div className="mx-auto grid w-full max-w-[92rem] grid-cols-1 gap-x-12 px-6 py-10 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)]">
       <article className="min-w-0 max-w-[var(--measure)]">
-        <header>
-          <p className="font-mono text-[0.6875rem] tracking-widest text-ink-faint uppercase">
-            Question
-          </p>
-          <h2 className="mt-3 font-reading text-2xl leading-snug text-balance text-ink">
-            {turn.question}
-          </h2>
-        </header>
+        <h2 className="font-reading text-2xl leading-snug text-balance text-ink">
+          {turn.question}
+        </h2>
 
-        <div className="my-8 flex items-center gap-3">
-          <span className="h-px flex-1 bg-line" />
-          <span className="flex items-center gap-2 font-mono text-[0.6875rem] tracking-widest text-accent uppercase">
-            <BookOpen className="size-3" aria-hidden />
-            {turn.citations.length > 0
-              ? `${turn.citations.length} verified source${turn.citations.length === 1 ? "" : "s"}`
-              : turn.streaming
-                ? "Searching"
-                : "No sources"}
-          </span>
-          <span className="h-px flex-1 bg-line" />
-        </div>
+        <p className="label mt-3 mb-7">{sourceLine}</p>
 
         {turn.error ? (
-          <p className="flex items-start gap-2 rounded border border-rubric/40 bg-rubric-wash px-4 py-3 text-sm text-rubric">
+          <p className="flex items-start gap-2 rounded-lg bg-rubric-wash px-4 py-3 text-sm text-rubric">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {turn.error}
           </p>
@@ -119,7 +117,7 @@ export function MessageTurn({ turn }: { turn: Turn }) {
                 refusing looks like failure and answering looks like success,
                 the system is under quiet pressure to answer. */}
             {!turn.streaming && turn.sufficiency === "none" && (
-              <p className="mt-6 rounded border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+              <p className="mt-6 rounded-lg bg-raised px-4 py-3 text-sm text-ink-muted">
                 The verified corpus does not cover this question. Nothing was cited because nothing
                 relevant was found — not because the answer is uncertain.
               </p>
@@ -133,10 +131,8 @@ export function MessageTurn({ turn }: { turn: Turn }) {
       <aside className="mt-12 min-w-0 xl:mt-0">
         {turn.citations.length > 0 && (
           <div className="xl:sticky xl:top-6">
-            <p className="mb-4 font-mono text-[0.6875rem] tracking-widest text-ink-faint uppercase">
-              Evidence
-            </p>
-            <div className="space-y-3 ps-3">
+            <p className="label mb-3">Evidence</p>
+            <div className="space-y-3">
               {turn.citations.map((citation, index) => (
                 <div
                   key={`${citationKey(citation)}-${index}`}

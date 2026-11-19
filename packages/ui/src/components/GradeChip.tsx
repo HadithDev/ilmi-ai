@@ -7,6 +7,12 @@ import { cn } from "../lib/cn.ts";
  * the grading marks in hadith manuscripts. It is the only element in the
  * interface allowed to use that hue, so it never has to compete for meaning.
  *
+ * One signal, not three. This previously carried a border, a tinted ground, a
+ * filled dot AND the vermilion itself to say a single thing; the ground and
+ * the colour now say it alone. The word stays lowercase because these are
+ * transliterations — `sahih`, `hasan`, `da'if` — and uppercasing a
+ * transliteration makes it read as a status code rather than a term of art.
+ *
  * Never hidden behind a disclosure. A citation whose grade you have to click
  * to see is a citation the reader will not check.
  */
@@ -14,13 +20,11 @@ export function GradeChip({ grade, className }: { grade: string; className?: str
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5",
-        "font-mono text-[0.6875rem] leading-none tracking-wider uppercase",
-        "border-rubric/40 bg-rubric-wash text-rubric",
+        "inline-flex items-center rounded-sm bg-rubric-wash px-1.5 py-0.5",
+        "font-mono text-[0.6875rem] leading-none text-rubric",
         className,
       )}
     >
-      <span aria-hidden className="size-1 rounded-full bg-rubric" />
       {grade}
     </span>
   );

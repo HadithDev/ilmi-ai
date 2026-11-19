@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { cn } from "@ilmi/ui";
 
-
 /**
  * How the evidence was reached.
  *
@@ -12,6 +11,12 @@ import { cn } from "@ilmi/ui";
  * is the first place to look.
  *
  * Collapsed by default — it is an instrument panel, not part of the reading.
+ *
+ * The verified/inferred distinction is carried by ink weight rather than by
+ * the accent. It is the one real signal in here, but this panel is shut on
+ * every screen a reader will normally see, and spending the page's single
+ * reserved colour on something usually invisible is how an accent stops
+ * meaning anything where it IS visible.
  */
 export function TraversalTrace({
   traversal,
@@ -21,14 +26,14 @@ export function TraversalTrace({
   const [open, setOpen] = useState(false);
 
   return (
-    <section className="mt-8 border-t border-line/60 pt-4">
+    <section className="mt-8 border-t border-line pt-4">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="font-mono text-[0.6875rem] tracking-widest text-ink-faint uppercase transition-colors hover:text-accent"
+        className="link py-1 text-xs text-ink-muted transition-colors hover:text-ink"
       >
-        {open ? "Hide" : "Show"} retrieval path · {traversal.length} hops
+        {open ? "Hide retrieval path" : "Show retrieval path"} · {traversal.length} hops
       </button>
 
       {open && (
@@ -43,16 +48,15 @@ export function TraversalTrace({
                 aria-hidden
                 className={cn(
                   "mt-[7px] size-[7px] shrink-0 rounded-full",
-                  step.status === "verified" ? "bg-accent" : "bg-line-strong",
+                  step.status === "verified" ? "bg-ink" : "bg-line-strong",
                 )}
               />
               <div className="min-w-0 font-mono text-xs">
                 <p className="truncate text-ink-muted">{step.from}</p>
-                <p className="my-0.5 flex items-center gap-2">
+                <p className="my-0.5 flex flex-wrap items-center gap-x-2">
                   <span
                     className={cn(
-                      "tracking-wide",
-                      step.status === "verified" ? "text-accent" : "text-ink-faint",
+                      step.status === "verified" ? "text-ink" : "text-ink-faint",
                     )}
                   >
                     {step.edge}
@@ -60,12 +64,10 @@ export function TraversalTrace({
                   {step.status === "verified" && (
                     // The distinction that matters: this hop was signed off by
                     // a scholar, not inferred by a model.
-                    <span className="rounded-sm bg-accent-wash px-1 py-px text-[0.5625rem] tracking-widest text-accent uppercase">
-                      scholar-verified
-                    </span>
+                    <span className="text-ink-faint">scholar-verified</span>
                   )}
                 </p>
-                <p className="truncate text-ink">{step.to}</p>
+                <p className="truncate text-ink-muted">{step.to}</p>
               </div>
             </li>
           ))}
