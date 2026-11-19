@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-11-18
+updated: 2026-11-19
 ---
 
 # Known issues
@@ -167,6 +167,24 @@ when memory is nominally available. Mitigated rather than fixed: `maxmemory` is 
 1024 MiB container, so a worst-case copy-on-write fork still fits, and the node has ~21 GiB free.
 The real fix is `sysctl vm.overcommit_memory=1` on the host — which needs SSM or SSH, and
 [[#No way to reach the container instance]] applies.
+
+### The verification floor is the owner's decision, and it has moved once
+`publication/destinations.js` in the Hadith Translation repository declares a floor per
+destination. **Ilmi's is `processed`**, and that is settled: asked to ensure only verified
+narrations reach Ilmi, the owner was asked what verified meant — the two readings differ by 5.7× —
+and answered *"by verified i mean processed"*.
+
+On 2026-11-18 it was changed to `human_signed` by another session, reasoning that Ilmi answers
+religious questions and an unreviewed narration presented as evidence is its catastrophic failure.
+That argument is sound and is kept in the comment; it reaches the wrong conclusion because the risk
+is carried elsewhere by design — a citation reports its verification level **per language**, and
+`gradeAssessed` is required precisely so an answer can admit what has not been checked.
+
+**Measured cost while it was in force: Sahih Bukhari alone lost 9,766 of 21,002 translations**, and
+staging appeared to stall at 7,900 with the sync correctly reporting nothing left to do. A floor
+change looks exactly like a finished job.
+
+If a sync stops early with no error, check the floor before debugging the runner.
 
 ### Fixed: datastore ports were unreachable across nodes
 This note predicted its own incident, and the prediction was better than the first diagnosis.
