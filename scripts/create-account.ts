@@ -89,4 +89,4 @@ try {
   }
 } finally {
   await close();
-}
+};

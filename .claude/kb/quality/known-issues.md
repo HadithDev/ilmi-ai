@@ -168,6 +168,29 @@ when memory is nominally available. Mitigated rather than fixed: `maxmemory` is 
 The real fix is `sysctl vm.overcommit_memory=1` on the host — which needs SSM or SSH, and
 [[#No way to reach the container instance]] applies.
 
+### Qdrant's storage is a host path, and it has already been lost once
+**Happened 2026-11-18 22:04.** ECS replaced the `ilmi-qdrant` task and placed it on the second
+container instance. Three things followed, none of which raised an error:
+
+1. The host-path volume stayed on the old node, so the store came up **empty** — 2,824 vectors
+   gone, and enrichment had to be re-run.
+2. The Cloud Map record still pointed at the old node's address, so nothing could reach it at all.
+   Every client got `ECONNREFUSED` against a name that resolved perfectly.
+3. The service reported **ACTIVE 1/1 and HEALTHY** throughout, because Qdrant itself was fine. It
+   was the only thing that was.
+
+Mitigated by a placement constraint pinning the service to `i-060107e663cbf9fe3`, where its
+storage now lives, and by repointing the Cloud Map record. Both are in
+`infra/ecs/ilmi-qdrant.json` and the live service.
+
+**This is a mitigation, not a fix.** A host path still means the corpus lives on one instance's
+disk: lose that instance and the vectors go with it. The real fix is an EBS volume that follows the
+task, which is worth doing before the corpus is larger than a cheap re-embed — about an hour and
+$85 at one book, and far worse at six.
+
+The saving grace is that it IS re-embeddable: enrichment output lives on the narration in Postgres,
+so a lost store costs embeddings, never model calls.
+
 ### The verification floor is the owner's decision, and it has moved once
 `publication/destinations.js` in the Hadith Translation repository declares a floor per
 destination. **Ilmi's is `processed`**, and that is settled: asked to ensure only verified

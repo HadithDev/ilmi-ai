@@ -1,16 +1,22 @@
 {
   "family": "ilmi-qdrant",
   "networkMode": "bridge",
-  "requiresCompatibilities": ["EC2"],
+  "requiresCompatibilities": [
+    "EC2"
+  ],
   "executionRoleArn": "arn:aws:iam::307299358414:role/ecsTaskExecutionRole",
   "volumes": [
     {
       "name": "qdrant-storage",
-      "host": { "sourcePath": "/var/lib/ilmi/qdrant/storage" }
+      "host": {
+        "sourcePath": "/var/lib/ilmi/qdrant/storage"
+      }
     },
     {
       "name": "qdrant-snapshots",
-      "host": { "sourcePath": "/var/lib/ilmi/qdrant/snapshots" }
+      "host": {
+        "sourcePath": "/var/lib/ilmi/qdrant/snapshots"
+      }
     }
   ],
   "containerDefinitions": [
@@ -22,17 +28,40 @@
       "memory": 6144,
       "memoryReservation": 3072,
       "portMappings": [
-        { "containerPort": 6333, "hostPort": 6333, "protocol": "tcp" },
-        { "containerPort": 6334, "hostPort": 6334, "protocol": "tcp" }
+        {
+          "containerPort": 6333,
+          "hostPort": 6333,
+          "protocol": "tcp"
+        },
+        {
+          "containerPort": 6334,
+          "hostPort": 6334,
+          "protocol": "tcp"
+        }
       ],
       "mountPoints": [
-        { "sourceVolume": "qdrant-storage", "containerPath": "/qdrant/storage" },
-        { "sourceVolume": "qdrant-snapshots", "containerPath": "/qdrant/snapshots" }
+        {
+          "sourceVolume": "qdrant-storage",
+          "containerPath": "/qdrant/storage"
+        },
+        {
+          "sourceVolume": "qdrant-snapshots",
+          "containerPath": "/qdrant/snapshots"
+        }
       ],
       "environment": [
-        { "name": "QDRANT__TELEMETRY_DISABLED", "value": "true" },
-        { "name": "QDRANT__SERVICE__HTTP_PORT", "value": "6333" },
-        { "name": "QDRANT__STORAGE__SNAPSHOTS_PATH", "value": "/qdrant/snapshots" }
+        {
+          "name": "QDRANT__TELEMETRY_DISABLED",
+          "value": "true"
+        },
+        {
+          "name": "QDRANT__SERVICE__HTTP_PORT",
+          "value": "6333"
+        },
+        {
+          "name": "QDRANT__STORAGE__SNAPSHOTS_PATH",
+          "value": "/qdrant/snapshots"
+        }
       ],
       "healthCheck": {
         "command": [
@@ -53,6 +82,12 @@
           "awslogs-stream-prefix": "ecs"
         }
       }
+    }
+  ],
+  "placementConstraints": [
+    {
+      "type": "memberOf",
+      "expression": "ec2InstanceId == i-060107e663cbf9fe3"
     }
   ]
 }
