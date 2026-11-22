@@ -5,8 +5,6 @@ dist/
 # nothing actually ignored .env — a local file holding a production
 # DATABASE_URL was one `git add -A` from being published. Never committed,
 # verified against the full history.
-.env
-.env.*
 !.env.example
 *.log
 .DS_Store
