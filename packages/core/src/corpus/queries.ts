@@ -73,7 +73,26 @@ export interface EnrichmentCandidate {
  */
 export async function hadithNeedingEnrichment(
   db: Database,
-  options: { collection?: string; chapterMatch?: string; version: string; limit: number },
+  options: {
+    collection?: string;
+    chapterMatch?: string;
+    version: string;
+    limit: number;
+    /**
+     * Narrations to skip, in SQL rather than after the fact.
+     *
+     * Load-bearing. Selection is `ORDER BY hadith_id LIMIT n`, so it is the
+     * same first n rows every time until one of them is marked done — and a
+     * FAILED narration is never marked. The caller used to filter its failures
+     * out of the returned page in memory, which cannot work: the page was
+     * already full of them, so it came back empty and the run stopped.
+     *
+     * Measured 2026-11-22: 51 narrations whose enrichment came back failing
+     * schema validation sorted ahead of everything else and halted a run with
+     * 17,015 narrations still to do. The run reported "complete".
+     */
+    exclude?: readonly string[];
+  },
 ): Promise<EnrichmentCandidate[]> {
   const rows = await db.execute<{
     hadith_id: string;
@@ -109,6 +128,7 @@ export async function hadithNeedingEnrichment(
        -- everything, which is the intended way to re-derive after a prompt
        -- change. NULL means never enriched, or invalidated by a correction.
        AND (h.enrichment_version IS DISTINCT FROM ${options.version})
+       ${excludeClause("h.hadith_id", options.exclude ?? [])}
      GROUP BY h.hadith_id
      ORDER BY h.hadith_id
      LIMIT ${options.limit}

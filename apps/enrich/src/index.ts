@@ -101,6 +101,20 @@ const failures = new Map<string, number>();
 const attempted = new Set<string>();
 
 /**
+ * The subset of `attempted` that FAILED.
+ *
+ * Passed into the selection query so the page advances past them. `attempted`
+ * cannot do that job: a narration that succeeded is excluded by its version
+ * marker anyway, and filtering a page in memory after the database has already
+ * filled it with the same failures just yields an empty page and ends the run.
+ *
+ * Measured 2026-11-22: 51 narrations failed schema validation, sorted first by
+ * `ORDER BY hadith_id`, and stopped a run that still had 17,015 to do — while
+ * logging "run complete".
+ */
+const failedIds = new Set<string>();
+
+/**
  * Enrich one narration end to end.
  *
  * Order matters on failure. The vectors are written BEFORE the version marker,
@@ -168,6 +182,9 @@ try {
       ...(env.ENRICH_CHAPTER ? { chapterMatch: env.ENRICH_CHAPTER } : {}),
       version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
       limit: Math.min(PAGE, remaining),
+      // Skip this run's failures in SQL, so the page moves on rather than
+      // returning the same wall of poison rows forever.
+      ...(failedIds.size > 0 ? { exclude: [...failedIds] } : {}),
     });
     if (rows.length === 0) break;
 
@@ -202,6 +219,7 @@ try {
           failed += 1;
           const reason = String(r.reason?.message ?? r.reason).split(/[:(]/)[0]!.trim();
           failures.set(reason, (failures.get(reason) ?? 0) + 1);
+          failedIds.add(slice[j]!.hadithId);
           log("error", "enrichment failed", {
             hadithId: slice[j]!.hadithId,
             error: String(r.reason?.message ?? r.reason).slice(0, 200),
