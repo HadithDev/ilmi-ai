@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-11-19
+updated: 2026-12-10
 ---
 
 # Known issues
@@ -11,6 +11,9 @@ Severity: **critical** blocks correctness of answers · **high** blocks a phase 
 worked around · **low** cosmetic or deferred.
 
 ## Critical
+
+### A credential-stealing loader was planted in this repository
+Removed from history on 2026-12-10, but it came back once already, credentials are still to be rotated, and GitHub's pull-request refs still hold it. See [[init-loader-implant]].
 
 ### The authenticity gate filters nothing
 `gradeAssessed` is true for **1 of 12,367** nodes. Upstream's `status` column defaults to `sahih`

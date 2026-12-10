@@ -35,7 +35,18 @@ permissions:
   contents: read
 
 jobs:
+  # Runs before anything installs or builds: the build runs package scripts,
+  # which is exactly where the init-loader implant hooked in. See
+  # .github/implant-guard.py.
+  implant-guard:
+    name: Check for the init-loader implant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I .github/implant-guard.py
+
   build:
+    needs: implant-guard
     name: Build and push
     runs-on: ubuntu-latest
     outputs:

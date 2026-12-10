@@ -1,0 +1,21 @@
+name: Implant guard
+
+# Fails any push or pull request that carries the `init` loader implant.
+# See .github/implant-guard.py for what it checks and why. Reads files only,
+# and never runs npm, bun or node: the thing it looks for runs on exactly that.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Check for the init-loader implant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I .github/implant-guard.py
