@@ -6,6 +6,10 @@ name: Compare models
 #
 #   mode=list     OpenRouter's catalogue for the candidate model families:
 #                 exact ids, prices, structured-output support. Free.
+#   task=<id>     (request file only) re-print an earlier task's output
+#                 without running anything. Needs logs:GetLogEvents on
+#                 /ecs/ilmi-server for githubActionsDeployRole, which the
+#                 first run on 2026-12-12 found missing.
 #   mode=compare  30 questions through the full agent on the Claude defaults
 #                 and again on the candidate models. Spends model credit
 #                 (about 60 answers).
@@ -85,16 +89,23 @@ jobs:
             QUICK=$(jq -r '.quick // ""' "$f")
             REFLECTION=$(jq -r '.reflection // ""' "$f")
             GENERATION=$(jq -r '.generation // ""' "$f")
+            TASK=$(jq -r '.task // ""' "$f")
           else
             MODE=$IN_MODE ROUTE=$IN_ROUTE QUICK=$IN_QUICK
-            REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION
+            REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION TASK=""
           fi
           case "$MODE" in list|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
           # Values go into GITHUB_ENV, so a newline would inject a variable.
           for v in "$ROUTE" "$QUICK" "$REFLECTION" "$GENERATION"; do
             [[ "$v" =~ ^[A-Za-z0-9._:/-]*$ ]] || { echo "bad model id: $v"; exit 1; }
           done
+          # `task` re-prints an earlier run's output instead of starting a new
+          # one, so a run whose log read failed does not have to be paid for
+          # twice.
+          [[ "$TASK" =~ ^[0-9a-f]{0,32}$ ]] || { echo "bad task id: $TASK"; exit 1; }
+          if [ -n "$TASK" ]; then echo "TASK_ARN=$TASK" >> "$GITHUB_ENV"; fi
           {
+            echo "TASK=$TASK"
             echo "MODE=$MODE"; echo "ROUTE=$ROUTE"; echo "QUICK=$QUICK"
             echo "REFLECTION=$REFLECTION"; echo "GENERATION=$GENERATION"
           } >> "$GITHUB_ENV"
@@ -105,6 +116,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Run the comparison task
+        if: env.TASK == ''
         run: |
           set -euo pipefail
           # Built with jq rather than interpolated, so a model id can never
@@ -158,7 +170,10 @@ jobs:
             [ "$next" = "$token" ] && break
             token="$next"
           done
+          # ECS forgets a stopped task after about an hour, so a re-print of an
+          # older run can only show its log, not its exit code.
           code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
-            --query 'tasks[0].containers[0].exitCode' --output text)
+            --query 'tasks[0].containers[0].exitCode' --output text 2>/dev/null || echo unknown)
+          if [ -n "$TASK" ] && [ "$code" = "None" -o "$code" = "unknown" ]; then exit 0; fi
           echo "exit code $code"
           [ "$code" = "0" ]

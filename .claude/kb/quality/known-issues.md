@@ -213,14 +213,24 @@ container instance. Three things followed, none of which raised an error:
 3. The service reported **ACTIVE 1/1 and HEALTHY** throughout, because Qdrant itself was fine. It
    was the only thing that was.
 
-Mitigated by a placement constraint pinning the service to `i-060107e663cbf9fe3`, where its
-storage now lives, and by repointing the Cloud Map record. Both are in
-`infra/ecs/ilmi-qdrant.json` and the live service.
+**Status 2026-12-12: single node.** The second container instance (`i-060107e663cbf9fe3`) was
+drained and **terminated 2026-12-12** and the ASG is capped at 1, so `hadith-cluster` is one
+`c7g.4xlarge`, `i-0117cd502d3804700` (172.31.7.232, 100 GB disk). Qdrant's host-path data was
+copied there first: all **600,818 points across the 4 collections matched**, file checksums
+matched, and Cloud Map `qdrant.ilmi.internal` was repointed. Ilmi search was down about five
+minutes during the copy. The service was moved by the operator, so the **live task definition is
+authoritative**; `infra/ecs/ilmi-qdrant.json` was updated to match the operation (placement
+constraint now `i-0117cd502d3804700`) but the live JSON was not read back.
 
-**This is a mitigation, not a fix.** A host path still means the corpus lives on one instance's
-disk: lose that instance and the vectors go with it. The real fix is an EBS volume that follows the
-task, which is worth doing before the corpus is larger than a cheap re-embed — about an hour and
-$85 at one book, and far worse at six.
+**One node removes the placement hazard and not the loss hazard.** A host path still means the
+vectors live on one instance's disk: lose that instance and they go with it. **There is no Qdrant
+backup.** Nightly S3 snapshots are being set up in a separate effort and are **not built in this
+repository**. The real fix is an EBS volume that follows the task, or those snapshots, and it is
+worth doing before the corpus is larger than a cheap re-embed — about an hour and $85 at one book,
+and far worse at six.
+
+Premise note for [[adr-011-vector-store-split]]: its "a cluster already at one node" reasoning is
+true again; the two-node interlude (2026-11-18 to 2026-12-12) is what this entry records.
 
 The saving grace is that it IS re-embeddable: enrichment output lives on the narration in Postgres,
 so a lost store costs embeddings, never model calls.
@@ -244,32 +254,31 @@ change looks exactly like a finished job.
 If a sync stops early with no error, check the floor before debugging the runner.
 
 ### Fixed: datastore ports were unreachable across nodes
-This note predicted its own incident, and the prediction was better than the first diagnosis.
+**Historical as of 2026-12-12 — the cluster is one node again** (see the Qdrant entry above), so
+the failure cannot currently recur. The security-group rule below is still in place and is what
+makes a second node safe to add.
 
-A second container instance now exists (`i-060107e663cbf9fe3`, 172.31.31.14) alongside the
-original (`i-0117cd502d3804700`, 172.31.7.232). `ilmi-qdrant` runs on the first. Every task that
-ECS placed on the second failed with `ECONNREFUSED` reaching `qdrant.ilmi.internal:6333`, while
-Qdrant's own health check reported HEALTHY throughout — because the node security group
-`sg-07bfa9b7dc305e18a` admitted only TCP 32768-65535 from the ALB's group and **had no
-self-referencing rule**.
+During the two-node period (`i-060107e663cbf9fe3`, since terminated, beside `i-0117cd502d3804700`),
+every task ECS placed on the second node failed with `ECONNREFUSED` reaching
+`qdrant.ilmi.internal:6333`, while Qdrant's own health check reported HEALTHY throughout — because
+the node security group `sg-07bfa9b7dc305e18a` admitted only TCP 32768-65535 from the ALB's group
+and **had no self-referencing rule**.
 
 Fixed 2026-11-18 by adding one: tcp 0-65535 from `sg-07bfa9b7dc305e18a` to itself
 (`sgr-0f08e159f5f227b1e`).
 
-**What made it expensive was the intermittency, and the wrong lesson I drew from it.** A TCP probe
-from a one-off task found the port open and I concluded the earlier failure had been DNS
-propagation settling. It had not — the probe simply happened to land on the same node as Qdrant,
-and the failures landed on the other one. Placement is invisible in the error, so the same
-configuration appears to work and fail at random.
+**What made it expensive was the intermittency.** A TCP probe from a one-off task found the port
+open and the earlier failure was wrongly put down to DNS propagation; the probe had simply landed
+on the same node as Qdrant. Placement is invisible in the error, so the same configuration appears
+to work and fail at random.
 
 **The diagnostic**: when a service-discovery name resolves correctly and still refuses the
 connection, compare `tasks[0].containerInstanceArn` for the failing task against the datastore's
 own. If they differ, it is the firewall, not the name.
 
-Still true and still unfixed: both host-path volumes assume one node. Qdrant's storage and the
-retired Neo4j's data do not follow a task to another instance, so if ECS ever places `ilmi-qdrant`
-on the second node it will come up **empty** — healthy, reachable and answering nothing, which is
-this system's signature failure. See `infra/ecs/README.md`.
+Still true if a node is ever added: host-path volumes assume one node, so `ilmi-qdrant` placed on
+the new node would come up **empty** — healthy, reachable and answering nothing, this system's
+signature failure. Keep the placement constraint. See `infra/ecs/README.md`.
 
 ### No isnad chains
 0 of 12,367 narrations have one. 2,875 narrators and 34,153 links are already scraped for Nasai and

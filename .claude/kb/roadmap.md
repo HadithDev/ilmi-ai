@@ -27,7 +27,7 @@ some minutes later Ilmi can find any of its narrations from an everyday sentence
 | ~~**A4**~~ | ~~`apps/enrich`~~ — **done** | ✅ 29 vectors per narration, all four kinds. Measured on a real question with none of the matn's vocabulary: question index 0.887, scenario 0.850, summary 0.802, matn 0.762 — the generated question beats the matn by 0.125. [[enrichment]] · [[adr-009-corpus-enrichment-profiles]] |
 | **A5** | `book.sync_completed` event → reconcile + trigger enrichment | Ilmi knows a book finished, and can say what it did not receive. [[adr-010-book-scoped-enrichment]] |
 | **A6** | Sync API + dashboard module in Hadith Translation; set `PUBLICATION_ILMI_QUEUE_URL` | A book can be synced from a UI rather than a script |
-| **A7** | Deploy Ilmi — ECR repo, `ilmiTaskRole`, task definitions, Neo4j, services | The pipeline runs in AWS, not on a laptop |
+| ~~**A7**~~ | ~~Deploy Ilmi~~ — **done** (inferred from the live deployments of 2026-12-12; Neo4j has since been retired, [[adr-012-retire-the-graph]]) | ✅ The pipeline runs in AWS on one ECS node. Open: Qdrant has no backup ([[known-issues]]) |
 
 ~~**A1 and A2 are the real gate.**~~ **Both landed 2026-11-15.** The reasoning, kept because it applies to every future contract change: Both are contract changes that get rapidly more expensive: A1
 while one source exists is an enum change, and after four corpora depend on the shape it is a
@@ -47,7 +47,7 @@ than asserted.
 |---|---|---|
 | **B1** | Gold set — 50 questions, three languages, each paired with what should answer it | A recall number means something. [[evaluation]] |
 | **B2** | Hybrid retrieval — vector per kind, full-text, kitab traversal, rank fusion, tier gate | hit rate > 0.85 on B1 · tier leakage zero |
-| ~~**B3**~~ | ~~The agent~~ — **done, unmeasured** | ✅ Router (chat / general / evidence), query rewriting, conversation history, concise and detailed depth with reflection rounds and traversal on detailed ([[adr-017-route-before-retrieving]]). ❌ Still unmeasured: none of it has been scored against a gold set, and the router has no labelled routes (B1) |
+| ~~**B3**~~ | ~~The agent~~ — **done, unmeasured** | ✅ Router (chat / general / evidence), query rewriting, conversation history, concise and detailed depth with reflection rounds and traversal on detailed, a second search for a `partial` concise answer, a quotation check with one rewrite, and per-job model overrides with a side-by-side comparison workflow ([[adr-017-route-before-retrieving]] · [[adr-018-open-models-per-job]] · [[retrieval]]). Built and deployed 2026-12-12. ❌ Still unmeasured: none of it has been scored against a gold set, and the router has no labelled routes (B1) |
 | **B4** | Load the isnad — 2,875 narrators and 34,153 links already scraped | A narration shows its chain; narrator traversal works |
 | **B5** | Research mode — saved runs with a corpus watermark | A citation can be re-verified against the corpus state that produced it |
 

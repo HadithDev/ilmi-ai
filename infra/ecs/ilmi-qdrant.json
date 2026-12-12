@@ -87,7 +87,7 @@
   "placementConstraints": [
     {
       "type": "memberOf",
-      "expression": "ec2InstanceId == i-060107e663cbf9fe3"
+      "expression": "ec2InstanceId == i-0117cd502d3804700"
     }
   ]
 }

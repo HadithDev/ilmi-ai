@@ -42,7 +42,9 @@ application fault.
 ## Single-node caveat
 
 Both host-path volumes (`/var/lib/ilmi/neo4j`, `/var/lib/ilmi/redis`) pin their data to **one** EC2
-instance. There is one node today. If the cluster ever runs two:
+instance. There is one node today (`i-0117cd502d3804700`; the second was terminated 2026-12-12,
+the ASG is capped at 1). `ilmi-qdrant`'s placement constraint pins it to that instance, and its
+data has no backup yet (see known-issues). If the cluster ever runs two:
 
 - data does not follow a task that is placed on the other node — it starts empty
 - the node security group does **not** admit 7687 or 6379 from itself, so a server task on node B

@@ -43,8 +43,8 @@ export interface RetrieverDeps {
   /**
    * Where the vectors are.
    *
-   * A port, because the answer changes: Neo4j today, Postgres next, something
-   * built for the job when books arrive. Retrieval never learns which.
+   * A port, because the answer has changed before (Neo4j, then Qdrant) and will
+   * again when books arrive. Retrieval never learns which.
    */
   vectors: VectorStore;
   /**
@@ -289,10 +289,11 @@ function verificationFor(node: HydratedHadith, language: string): string | null 
  *   references and scholar-signed juristic edges are not followed, so a
  *   narration reachable only by an edge is missed. The tier arithmetic is
  *   already written for it.
- * - **No reranker.** Fusion is the whole ranking. A cross-encoder over the top
- *   20 would likely be the single biggest precision win available.
+ * - **Reranking is optional.** With no `rerank` port, fusion is the whole
+ *   ranking. Production sets one (see domain/retrieval.md); Urdu reranking is
+ *   unvalidated.
  * - **No verse or tafsir retrieval.** The citation contract carries them and
- *   this searches only `:Hadith` vectors, so a question whose answer is a
+ *   this searches only hadith vectors, so a question whose answer is a
  *   verse finds nothing.
  * - **No tuned weights.** `KIND_WEIGHTS` is an informed guess. It is the first
  *   thing the gold set should settle.
