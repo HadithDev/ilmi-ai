@@ -18,6 +18,7 @@ import {
 import { IlmiError } from "../errors.ts";
 import type { LlmClient } from "../llm/client.ts";
 import { effortForMode } from "../llm/models.ts";
+import { createUsageMeter, type TokenUsage } from "../llm/usage.ts";
 import type { Retriever, RetrievedHadith } from "../retrieval/index.ts";
 import { GROUNDING_RULES, type Agent } from "./types.ts";
 
@@ -53,7 +54,7 @@ export function createAgent(deps: AgentDeps): Agent {
    * cannot diverge — two code paths to the same answer is how two versions of
    * the truth get built by accident.
    */
-  async function prepare(request: AskRequest) {
+  async function prepare(request: AskRequest, meter: { record: (u: TokenUsage) => void }) {
     const retrieved = await deps.retriever.retrieve({
       question: request.question,
       language: request.language,
@@ -62,7 +63,7 @@ export function createAgent(deps: AgentDeps): Agent {
 
     const citations = retrieved.hadiths.map(toCitation);
     const sources = renderSources(retrieved.hadiths);
-    const sufficiency = await judge(deps.llm, request.question, retrieved.hadiths, sources);
+    const sufficiency = await judge(deps.llm, request.question, retrieved.hadiths, sources, meter);
 
     return {
       retrieved,
@@ -105,13 +106,18 @@ export function createAgent(deps: AgentDeps): Agent {
 
   return {
     async answer(request, conversationId): Promise<AskResponse> {
-      const { citations, sufficiency, sources, allowedIds } = await prepare(request);
+      // One meter for the whole answer. Generation is the visible call, but
+      // judging sufficiency is a model call too, and a limit that counted only
+      // what the reader can see would undercount every question.
+      const meter = createUsageMeter();
+      const { citations, sufficiency, sources, allowedIds } = await prepare(request, meter);
 
       const prose = await deps.llm.complete({
         job: "generation",
         system: GROUNDING_RULES,
         messages: [{ role: "user", content: userMessage(request, sources, sufficiency) }],
         effort: effortForMode(request.mode),
+        onUsage: meter.record,
       });
 
       return {
@@ -123,13 +129,15 @@ export function createAgent(deps: AgentDeps): Agent {
         traversal: [],
         sufficiency,
         disclaimer: "context-not-fatwa",
+        usage: meter.total,
       };
     },
 
     async *answerStream(request, conversationId): AsyncIterable<AskStreamEvent> {
       yield { type: "status", stage: "searching the corpus" };
 
-      const { citations, sufficiency, sources, allowedIds } = await prepare(request);
+      const meter = createUsageMeter();
+      const { citations, sufficiency, sources, allowedIds } = await prepare(request, meter);
 
       // Citations before prose, so source cards render while the answer is
       // still arriving rather than making a reader wait to discover what it
@@ -143,6 +151,7 @@ export function createAgent(deps: AgentDeps): Agent {
         system: GROUNDING_RULES,
         messages: [{ role: "user", content: userMessage(request, sources, sufficiency) }],
         effort: effortForMode(request.mode),
+        onUsage: meter.record,
       })) {
         prose += delta;
         yield { type: "delta", text: delta };
@@ -164,6 +173,9 @@ export function createAgent(deps: AgentDeps): Agent {
           traversal: [],
           sufficiency,
           disclaimer: "context-not-fatwa",
+          // Read after the stream has drained: the adapters report usage on
+          // the terminal frame, so reading it earlier gives zero.
+          usage: meter.total,
         },
       };
     },
@@ -228,6 +240,7 @@ async function judge(
   question: string,
   hadiths: readonly RetrievedHadith[],
   sources: string,
+  meter: { record: (u: TokenUsage) => void },
 ): Promise<Sufficiency> {
   if (hadiths.length === 0) return "none";
 
@@ -250,6 +263,7 @@ async function judge(
       messages: [
         { role: "user", content: `Question: ${question}\n\nNarrations:\n${sources}` },
       ],
+      onUsage: meter.record,
     });
 
     const word = verdict.trim().toLowerCase();

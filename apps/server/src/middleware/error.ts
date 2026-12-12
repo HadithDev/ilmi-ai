@@ -7,12 +7,22 @@
  */
 
 import type { ErrorHandler } from "hono";
-import { IlmiError, NotFoundError, UpstreamError, ValidationError } from "@ilmi/core";
+import {
+  DailyLimitError,
+  IlmiError,
+  NotFoundError,
+  UpstreamError,
+  ValidationError,
+} from "@ilmi/core";
 
 /** Maps a domain error to its HTTP status. Anything unrecognised is a 500. */
 function statusFor(error: unknown): number {
   if (error instanceof ValidationError) return 400;
   if (error instanceof NotFoundError) return 404;
+  // 429 rather than 403: the caller is entitled to ask, just not again today,
+  // and the difference tells a client whether to show an upgrade prompt or a
+  // permissions error.
+  if (error instanceof DailyLimitError) return 429;
   // A dependency failing is not the client's fault, and is worth retrying.
   if (error instanceof UpstreamError) return 502;
   if (error instanceof IlmiError && error.code === "not_implemented") return 501;
@@ -47,6 +57,17 @@ export const errorHandler: ErrorHandler = (error, c) => {
       code: isOurs ? error.code : "internal_error",
       message: isOurs ? error.message : "Internal server error",
       requestId,
+      // A refusal the user can act on carries the numbers behind it. Without
+      // them the channel has to guess what to say, and a guess about somebody
+      // else's allowance is how a wrong figure ends up on a screen.
+      ...(error instanceof DailyLimitError
+        ? {
+            limit: error.limit,
+            used: error.used,
+            resetsAt: error.resetsAt.toISOString(),
+            upgradeable: true,
+          }
+        : {}),
     },
   };
 

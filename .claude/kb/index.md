@@ -70,6 +70,7 @@ does not serve the current phase does not go in.
 | [[adr-011-vector-store-split]] | Vectors move to pgvector; the graph keeps what a citation is made of |
 | [[adr-012-retire-the-graph]] | **Supersedes 002 and 011.** Postgres is the corpus, Qdrant the index, Neo4j is gone |
 | [[adr-013-external-channel-subjects]] | Channels own their users; Ilmi stores an opaque, namespaced subject |
+| [[adr-014-token-allowance]] | The daily allowance is tokens, summed from the messages table |
 
 ## Related
 

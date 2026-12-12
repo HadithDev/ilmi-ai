@@ -231,6 +231,23 @@ export const Sufficiency = z.enum([
 ]);
 export type Sufficiency = z.infer<typeof Sufficiency>;
 
+/**
+ * What answering cost, in tokens the provider reported.
+ *
+ * On the response because the person who spent it is entitled to see it: a
+ * daily allowance you cannot watch yourself spend is indistinguishable from
+ * an arbitrary refusal when it runs out.
+ *
+ * Zero is a legitimate value — a fixture answer costs nothing, and a provider
+ * that reports no usage leaves it at zero rather than having a number guessed
+ * on its behalf.
+ */
+export const TokenUsage = z.object({
+  inputTokens: z.number().int().min(0),
+  outputTokens: z.number().int().min(0),
+});
+export type TokenUsage = z.infer<typeof TokenUsage>;
+
 export const AskResponse = z.object({
   conversationId: z.string().uuid(),
   /** Prose in the requested language only. Other languages appear inside
@@ -249,6 +266,9 @@ export const AskResponse = z.object({
    * side. Enforced in the system prompt and in how every channel renders this.
    */
   disclaimer: z.literal("context-not-fatwa"),
+  /** What this answer cost. Summed across every model call it took, not just
+   *  the generation one — see `createUsageMeter` in core. */
+  usage: TokenUsage,
 });
 export type AskResponse = z.infer<typeof AskResponse>;
 

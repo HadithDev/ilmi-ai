@@ -161,6 +161,23 @@ export const messages = pgTable(
     sufficiency: varchar("sufficiency", { length: 16 }),
     mode: varchar("mode", { length: 16 }),
 
+
+    /**
+     * What this answer cost, as the provider reported it.
+     *
+     * Nullable, and null means "not recorded" rather than zero — rows written
+     * before this existed, and any provider that reports no usage. The daily
+     * allowance therefore treats null as nothing spent, which errs toward
+     * letting someone ask rather than refusing them over a number we never
+     * had.
+     *
+     * On the message rather than a counter table because the counter would be
+     * a second source of truth that drifts, and because answering "why did
+     * today cost that much" needs the individual answers, not a total.
+     */
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("messages_conversation_idx").on(table.conversationId, table.createdAt)],

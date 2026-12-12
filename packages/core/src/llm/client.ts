@@ -9,6 +9,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { UpstreamError } from "../errors.ts";
 import { JOB_CONFIG, MODEL_CAPABILITIES, type Effort, type Job } from "./models.ts";
+import type { TokenUsage } from "./usage.ts";
 
 export interface LlmRequest {
   job: Job;
@@ -36,6 +37,19 @@ export interface LlmRequest {
    * and what we accept cannot drift.
    */
   responseSchema?: { name: string; schema: Record<string, unknown> };
+  /**
+   * Called once with what this request cost, if the provider reported it.
+   *
+   * A callback rather than a return value because `complete` and `stream` have
+   * to report the same thing and a stream cannot carry it in what it yields
+   * without every consumer destructuring deltas. It is also optional, so the
+   * call sites that do not meter — enrichment, retrieval — are untouched.
+   *
+   * Not guaranteed to fire: a provider that omits usage, or a stream that
+   * errors before its terminal frame, reports nothing. A caller that must not
+   * undercount should treat silence as unknown, not as zero.
+   */
+  onUsage?: (usage: TokenUsage) => void;
 }
 
 export interface LlmClient {
@@ -84,6 +98,17 @@ export function createLlmClient(apiKey: string): LlmClient {
           ...buildParams(req),
           stream: false,
         });
+        req.onUsage?.({
+          // Cache reads are input tokens the user caused and we were billed
+          // for, at a discount. Counting them keeps the number comparable
+          // across a cache hit and a miss, which is what a daily allowance
+          // needs if it is not to be twice as generous on a cold prompt.
+          inputTokens:
+            (message.usage?.input_tokens ?? 0) +
+            (message.usage?.cache_read_input_tokens ?? 0) +
+            (message.usage?.cache_creation_input_tokens ?? 0),
+          outputTokens: message.usage?.output_tokens ?? 0,
+        });
         return message.content
           .filter((block): block is Anthropic.TextBlock => block.type === "text")
           .map((block) => block.text)
@@ -96,11 +121,29 @@ export function createLlmClient(apiKey: string): LlmClient {
     async *stream(req) {
       try {
         const stream = anthropic.messages.stream(buildParams(req));
+        // Input usage arrives on `message_start` and output on `message_delta`,
+        // so both have to be collected and reported once at the end rather
+        // than from whichever event is seen first.
+        let inputTokens = 0;
+        let outputTokens = 0;
         for await (const event of stream) {
+          if (event.type === "message_start") {
+            const usage = event.message.usage;
+            inputTokens =
+              (usage?.input_tokens ?? 0) +
+              (usage?.cache_read_input_tokens ?? 0) +
+              (usage?.cache_creation_input_tokens ?? 0);
+          }
+          if (event.type === "message_delta") {
+            outputTokens = event.usage?.output_tokens ?? outputTokens;
+          }
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
             yield event.delta.text;
           }
         }
+        // After the loop, so an aborted stream reports nothing rather than a
+        // partial figure that would be charged as if it were the whole answer.
+        req.onUsage?.({ inputTokens, outputTokens });
       } catch (cause) {
         throw new UpstreamError("Model stream failed", "anthropic", { cause });
       }

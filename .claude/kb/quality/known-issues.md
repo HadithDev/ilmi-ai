@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-12-10
+updated: 2026-12-12
 ---
 
 # Known issues
@@ -94,6 +94,15 @@ a verse finds nothing — which is the qawwam case.
 follow-up saying "it" has no referent.
 
 ## Medium
+
+### A provider that stops reporting usage silently removes the daily limit
+`input_tokens`/`output_tokens` are nullable, and the allowance reads null as nothing spent — which
+is the right call for rows written before the columns existed, and for a provider that genuinely
+reports no usage ([[adr-014-token-allowance]]). The consequence is that if OpenRouter stopped
+returning `usage`, or `stream_options.include_usage` were dropped from the request, every answer
+would cost zero and every user would have an unlimited day. Nothing fails, nothing logs, and the
+first signal is the bill. Measured 2026-12-12: both adapters report usage today. An alert on "a day
+with answers and no recorded tokens" would catch it; not built.
 
 ### A rolling deploy serves half the asset requests from the old task
 Vite emits content-hashed filenames and ECS keeps both tasks registered while a deployment rolls.

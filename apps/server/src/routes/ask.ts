@@ -89,6 +89,10 @@ export async function persist(
       conversationId,
       role: "assistant",
       content: response.answer,
+      // Stored on the assistant row because that is the row the cost belongs
+      // to; the daily allowance sums these.
+      inputTokens: response.usage.inputTokens,
+      outputTokens: response.usage.outputTokens,
       citations: response.citations,
       traversal: response.traversal,
       sufficiency: response.sufficiency,
