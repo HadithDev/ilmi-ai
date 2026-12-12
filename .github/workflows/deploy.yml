@@ -71,7 +71,7 @@ jobs:
       # No QEMU step. The Dockerfile builds natively on this x86 runner and
       # emits portable JS; only the small runtime layer is arm64. See the
       # comment at the top of infra/docker/Dockerfile before changing this.
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: infra/docker/Dockerfile
