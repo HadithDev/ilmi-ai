@@ -95,6 +95,12 @@ follow-up saying "it" has no referent.
 
 ## Medium
 
+### The Muslim Tube subject namespace is enforced by the adapter, not the database
+`external_subject` is plain text. `mt:` is checked in `channels/muslimtube.ts` on the way in, and
+nothing in Postgres would stop a second channel writing a bare id that collided with a Muslim Tube
+user's. One channel exists today, so this is latent rather than live — see
+[[adr-013-external-channel-subjects]].
+
 ### A provider that stops reporting usage silently removes the daily limit
 `input_tokens`/`output_tokens` are nullable, and the allowance reads null as nothing spent — which
 is the right call for rows written before the columns existed, and for a provider that genuinely

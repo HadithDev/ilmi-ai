@@ -36,6 +36,7 @@ does not serve the current phase does not go in.
 | [[retrieval]] | How a question finds its evidence |
 | [[library]] | What the corpus holds, and the page that shows it |
 | [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
+| [[channels]] | How another product asks a question, and who owns the conversation |
 
 ## Delivery
 

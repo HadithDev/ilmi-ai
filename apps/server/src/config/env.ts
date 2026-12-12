@@ -132,6 +132,29 @@ const EnvSchema = z.object({
   // Optional: a channel is simply unavailable if its token is absent, which
   // is the correct behaviour in development.
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+
+  /**
+   * Shared secret Muslim Tube presents on every server-to-server call.
+   *
+   * Optional, and absent means the channel is off: `/channels/muslimtube/*`
+   * answers 401 to everyone. That is the right default for a new environment —
+   * the alternative, treating "no key configured" as "no key required", turns
+   * a forgotten secret into an open door onto other people's conversations.
+   */
+  MUSLIMTUBE_CHANNEL_KEY: z.string().optional(),
+
+  /**
+   * Daily token allowance per Muslim Tube user.
+   *
+   * Tokens, not questions: a one-line question and a three-paragraph
+   * situation with six narrations retrieved differ by more than an order of
+   * magnitude, and an allowance counted in questions charges them the same.
+   *
+   * 60,000 is roughly a dozen `explain` answers at today's prompt sizes —
+   * measured against the fixture corpus, so treat it as an opening position
+   * to revise once real traffic exists rather than a tuned number.
+   */
+  MUSLIMTUBE_DAILY_TOKENS: z.coerce.number().int().positive().default(60_000),
 });
 
 /**
