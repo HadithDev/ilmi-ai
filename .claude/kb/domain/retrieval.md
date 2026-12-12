@@ -70,7 +70,7 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
 5. **Hydrate from Postgres** in one query. A vector whose narration is absent, or has no text in
    any language, is dropped.
 6. **Rerank.** The code default is `RERANK_PROVIDER=none`, but the server task template
-   (`infra/ecs/ilmi-server.json`) sets `openrouter`, so production reranks with
+   (`infra/ecs/ilmi-server.json`) sets `openrouter`, so production should rerank (inferred from the template, not read live) with
    `cohere/rerank-5-fast` (`RERANK_MODEL` overrides). Deploys copy the live task definition, so it,
    not the template, is authoritative. A failed rerank keeps the
    fused order; unscored candidates stay behind scored ones. Urdu reranking is unvalidated.
