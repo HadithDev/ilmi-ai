@@ -3,5 +3,5 @@
   "route": "z-ai/glm-5.3-flash",
   "quick": "z-ai/glm-5.3-flash",
   "reflection": "deepseek/deepseek-v4.1-flash",
-  "generation": "z-ai/glm-5.4"
+  "generation": "moonshotai/kimi-k3.1-pro"
 }
