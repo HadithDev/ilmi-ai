@@ -1,7 +1,7 @@
 {
-  "mode": "list",
-  "route": "",
-  "quick": "",
-  "reflection": "",
-  "generation": ""
+  "mode": "compare",
+  "route": "z-ai/glm-5.3-flash",
+  "quick": "z-ai/glm-5.3-flash",
+  "reflection": "deepseek/deepseek-v4.1-flash",
+  "generation": "deepseek/deepseek-v4-pro-0813"
 }
