@@ -150,6 +150,13 @@ starts the workflow. This path exists because an automation token cannot call
 `workflow_dispatch` (403 "Resource not accessible by integration"). Model ids are checked against
 `^[A-Za-z0-9._:/-]*$` before use.
 
+The workflow reads the task's output from CloudWatch, so `githubActionsDeployRole` needs
+`logs:GetLogEvents` on `/ecs/ilmi-server`. The first compare run (2026-12-12, task
+`41bf76140ef245ff83550f1db922e327`) finished but its output could not be read because the role
+lacked it. Add `"task": "<id>"` to the request file to re-print an earlier run's output without
+running, and paying for, the questions again. ECS forgets a stopped task after about an hour, so a
+re-print shows the log but not the exit code.
+
 | `mode` | Prints | Cost |
 |---|---|---|
 | `list` | OpenRouter's catalogue for Claude, DeepSeek, Kimi, GLM, Qwen, Gemini Flash and Mistral: exact ids, prices, structured-output support. Use it to pick ids and to check the unverified price claims | free |

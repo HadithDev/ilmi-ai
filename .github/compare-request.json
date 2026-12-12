@@ -1,5 +1,6 @@
 {
   "mode": "compare",
+  "task": "41bf76140ef245ff83550f1db922e327",
   "route": "z-ai/glm-5.3-flash",
   "quick": "z-ai/glm-5.3-flash",
   "reflection": "deepseek/deepseek-v4.1-flash",
