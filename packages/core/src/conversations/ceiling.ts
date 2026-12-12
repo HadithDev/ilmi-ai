@@ -123,3 +123,51 @@ export async function assertWithinDailyTokens(
   }
   return allowance;
 }
+
+/**
+ * Refused because a whole channel has spent today's budget.
+ *
+ * The per-owner allowance does not bound a public channel: on Telegram anyone
+ * can open another account in a minute, and each new account arrives with a
+ * fresh allowance. This is the ceiling on the bill rather than on a person.
+ * Its message says nothing about upgrading, because upgrading would not help.
+ */
+export class ChannelCeilingError extends IlmiError {
+  readonly code = "channel_daily_ceiling";
+  constructor(readonly resetsAt: Date) {
+    super(
+      "Ilmi has reached its daily limit for this channel. It renews at " +
+        `${resetsAt.toISOString()}. Please try again then.`,
+    );
+  }
+}
+
+/** Tokens spent today by every conversation on one channel, whoever owns them. */
+export async function channelTokensUsedToday(
+  db: Database,
+  channel: string,
+  now: Date = new Date(),
+): Promise<number> {
+  const [row] = await db
+    .select({
+      total: sql<number>`coalesce(sum(
+        coalesce(${messages.inputTokens}, 0) + coalesce(${messages.outputTokens}, 0)
+      ), 0)::int`,
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(and(eq(conversations.channel, channel), gte(messages.createdAt, dayStart(now))));
+  return row?.total ?? 0;
+}
+
+/** Refuse if the channel as a whole has spent today's ceiling. Same check-then-charge order as above. */
+export async function assertChannelWithinCeiling(
+  db: Database,
+  channel: string,
+  ceiling: number,
+  now: Date = new Date(),
+): Promise<void> {
+  if ((await channelTokensUsedToday(db, channel, now)) >= ceiling) {
+    throw new ChannelCeilingError(new Date(dayStart(now).getTime() + 24 * 60 * 60 * 1000));
+  }
+}

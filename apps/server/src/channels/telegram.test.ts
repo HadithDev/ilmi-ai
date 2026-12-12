@@ -19,6 +19,7 @@ import {
   parseAllowList,
   parseCommand,
   renderAnswer,
+  renderSources,
   splitMessage,
   type TelegramUpdate,
 } from "./telegram.ts";
@@ -65,6 +66,13 @@ describe("ownerFor", () => {
   test("refuses a user not on the list", () => {
     expect(ownerFor(update({ from: { id: 7 } }), allowed)).toEqual({ ok: false, reason: "not_allowed" });
   });
+  test("answers anyone in a private chat when public", () => {
+    expect(ownerFor(update({ from: { id: 7 } }), "everyone")).toEqual({
+      ok: true,
+      owner: { kind: "external", subject: "tg:7" },
+    });
+    expect(ownerFor(update({ chat: { id: -1, type: "group" } }), "everyone").ok).toBe(false);
+  });
   test("refuses everyone when the list is empty", () => {
     expect(ownerFor(update(), new Set())).toEqual({ ok: false, reason: "not_allowed" });
   });
@@ -85,6 +93,7 @@ describe("parseCommand", () => {
     expect(parseCommand("/start")).toEqual({ kind: "help" });
     expect(parseCommand("/new@IlmiBot")).toEqual({ kind: "new" });
     expect(parseCommand("/usage")).toEqual({ kind: "usage" });
+    expect(parseCommand("/sources")).toEqual({ kind: "sources" });
     expect(parseCommand("/lang UR")).toEqual({ kind: "lang", language: "ur" });
     expect(parseCommand("/lang fr")).toEqual({ kind: "lang", language: null });
     expect(parseCommand("/foo")).toEqual({ kind: "unknown", name: "foo" });
@@ -157,5 +166,22 @@ describe("firstSighting", () => {
   test("answers a retried update only once", () => {
     expect(firstSighting(9_000_001)).toBe(true);
     expect(firstSighting(9_000_001)).toBe(false);
+  });
+});
+
+describe("renderSources", () => {
+  test("counts each book and the total, and says what is not searched", () => {
+    const text = renderSources([
+      { name: "Sahih al-Bukhari", hadithCount: 7563, translationCount: 15000, enrichedCount: 7000,
+        byLanguage: { ar: 7563, en: 7400, ur: 37 }, chapterCount: 97, lastUpdatedAt: null },
+      { name: "Sunan an-Nasa'i", hadithCount: 100, translationCount: 200, enrichedCount: 0,
+        byLanguage: { ar: 100, en: 100, ur: 0 }, chapterCount: 5, lastUpdatedAt: null },
+    ]);
+    expect(text).toContain("Sahih al-Bukhari: 7,563 hadith, 7,000 searchable");
+    expect(text).toContain("Total: 2 books, 7,663 hadith (7,000 searchable), 15,200 verified translations.");
+    expect(text).toContain("Qur'an and tafsir are not searched yet");
+  });
+  test("admits an empty corpus rather than printing zeros", () => {
+    expect(renderSources([])).toContain("holds no hadith yet");
   });
 });

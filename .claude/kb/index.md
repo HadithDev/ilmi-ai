@@ -72,7 +72,7 @@ does not serve the current phase does not go in.
 | [[adr-012-retire-the-graph]] | **Supersedes 002 and 011.** Postgres is the corpus, Qdrant the index, Neo4j is gone |
 | [[adr-013-external-channel-subjects]] | Channels own their users; Ilmi stores an opaque, namespaced subject |
 | [[adr-014-token-allowance]] | The daily allowance is tokens, summed from the messages table |
-| [[adr-015-telegram-private-bot]] | Telegram is a private bot: allow-listed users, private chats, answered out of band |
+| [[adr-015-telegram-public-bot]] | Telegram is a public bot: per-user allowance plus a channel ceiling, private chats, answered out of band |
 
 ## Related
 

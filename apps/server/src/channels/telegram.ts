@@ -13,10 +13,11 @@
  * Three things make this adapter different from Muslim Tube's:
  *
  * - **Telegram calls us, not a trusted server.** The webhook secret proves the
- *   request came from Telegram; it says nothing about who is typing. Anyone
- *   can find a bot and message it, so an allow-list of Telegram user ids gates
- *   every question. An empty list means nobody — the bot spends tokens, and a
- *   public bot nobody meant to open is a bill nobody meant to pay.
+ *   request came from Telegram; it says nothing about who is typing, and a
+ *   new Telegram account takes a minute. So a public bot is bounded twice: a
+ *   per-user daily allowance, and a ceiling on the whole channel's daily
+ *   spend. `TELEGRAM_ACCESS=allowlist` (the default) answers only listed
+ *   user ids instead. See [[adr-015-telegram-public-bot]].
  * - **Answers are slow and webhooks are impatient.** Telegram retries a webhook
  *   that has not answered, so a 30-second answer sent as the webhook response
  *   arrives twice. The webhook acknowledges at once and the answer is sent
@@ -30,9 +31,13 @@
 import { Hono } from "hono";
 import { and, desc, eq } from "drizzle-orm";
 import { Language, type AskResponse, type Citation } from "@ilmi/contracts";
+import type { CollectionHolding } from "@ilmi/core";
 import {
+  ChannelCeilingError,
+  librarySummary,
   DailyLimitError,
   allowanceFor,
+  assertChannelWithinCeiling,
   assertWithinDailyTokens,
   ownedBy,
   ownerColumns,
@@ -114,19 +119,22 @@ export function parseAllowList(raw: string | undefined): ReadonlySet<number> {
 /**
  * Who this update is from, as a conversation owner — or why it is not served.
  *
+ * `allowed` is `"everyone"` for a public bot, or the set of user ids that may
+ * ask. An empty set means nobody.
+ *
  * Private chats only. In a group, a question and its answer are visible to
  * everyone in it, and the allow-list would admit a whole room on one person's
  * id. Group support is a later decision, not an accident of this one.
  */
 export function ownerFor(
   update: TelegramUpdate,
-  allowed: ReadonlySet<number>,
+  allowed: ReadonlySet<number> | "everyone",
 ): { ok: true; owner: ConversationOwner } | { ok: false; reason: "ignore" | "not_private" | "not_allowed" } {
   const message = update.message;
   const from = message?.from;
   if (!message || !from || from.is_bot) return { ok: false, reason: "ignore" };
   if (message.chat.type !== "private") return { ok: false, reason: "not_private" };
-  if (!allowed.has(from.id)) return { ok: false, reason: "not_allowed" };
+  if (allowed !== "everyone" && !allowed.has(from.id)) return { ok: false, reason: "not_allowed" };
   return { ok: true, owner: { kind: "external", subject: `${SUBJECT_PREFIX}${from.id}` } };
 }
 
@@ -150,6 +158,7 @@ export type Command =
   | { kind: "help" }
   | { kind: "new" }
   | { kind: "usage" }
+  | { kind: "sources" }
   | { kind: "lang"; language: Language | null }
   | { kind: "unknown"; name: string }
   | { kind: "question"; text: string };
@@ -175,6 +184,9 @@ export function parseCommand(text: string): Command {
       return { kind: "new" };
     case "usage":
       return { kind: "usage" };
+    case "sources":
+    case "library":
+      return { kind: "sources" };
     case "lang": {
       const parsed = Language.safeParse(rest[0]?.toLowerCase());
       return { kind: "lang", language: parsed.success ? parsed.data : null };
@@ -281,12 +293,52 @@ export function splitMessage(text: string, limit = TELEGRAM_MAX_MESSAGE): string
   return parts;
 }
 
+/**
+ * What Ilmi answers from, counted live.
+ *
+ * Never hardcoded: the corpus grows a book at a time, and a stale number here
+ * is a claim about evidence that is no longer true. Searchable is shown beside
+ * held because a narration without vectors is present and cannot be found —
+ * reporting only the total would promise more than an answer can draw on.
+ *
+ * Qur'an and tafsir are named as not searched, because the retriever reads
+ * only hadith vectors today (see [[known-issues]]). Leaving them out would let
+ * a reader assume a verse they did not get was simply not relevant.
+ */
+export function renderSources(collections: CollectionHolding[]): string {
+  const n = (x: number) => x.toLocaleString("en");
+  if (collections.length === 0) {
+    return "Ilmi holds no hadith yet, so it cannot answer from verified sources. Please check back later.";
+  }
+  const lines = ["Ilmi answers only from these verified hadith collections (live count):", ""];
+  let hadith = 0;
+  let searchable = 0;
+  let translations = 0;
+  for (const c of collections) {
+    hadith += c.hadithCount;
+    searchable += c.enrichedCount;
+    translations += c.translationCount;
+    lines.push(
+      `${c.name}: ${n(c.hadithCount)} hadith, ${n(c.enrichedCount)} searchable`,
+      `  Arabic ${n(c.byLanguage.ar)} · English ${n(c.byLanguage.en)} · Urdu ${n(c.byLanguage.ur)} · ${n(c.chapterCount)} chapters`,
+    );
+  }
+  lines.push(
+    "",
+    `Total: ${n(collections.length)} books, ${n(hadith)} hadith (${n(searchable)} searchable), ${n(translations)} verified translations.`,
+    "",
+    "Every hadith here was verified in the Hadith Translation pipeline before it reached Ilmi. Qur'an and tafsir are not searched yet, so answers cite hadith only.",
+  );
+  return lines.join("\n");
+}
+
 const HELP = [
   "Assalamu alaikum. Ask me a question and I will answer from the verified hadith, Qur'an and tafsir that Ilmi holds, with the sources listed underneath.",
   "",
   "Commands",
   "/new  start a fresh conversation",
   "/lang en|ur|ar  answer in English, Urdu or Arabic",
+  "/sources  exactly which books and how many hadith I answer from",
   "/usage  how much of today's allowance is left",
   "",
   "Each question is answered on its own, so include the context you need in it.",
@@ -373,7 +425,10 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
   if (!token || !message?.text) return;
   const chatId = message.chat.id;
 
-  const who = ownerFor(update, parseAllowList(env.TELEGRAM_ALLOWED_USERS));
+  const who = ownerFor(
+    update,
+    env.TELEGRAM_ACCESS === "public" ? "everyone" : parseAllowList(env.TELEGRAM_ALLOWED_USERS),
+  );
   if (!who.ok) {
     if (who.reason === "not_allowed") {
       // The id is echoed so the operator can add themselves without digging
@@ -398,6 +453,9 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
 
       case "unknown":
         return await send(token, chatId, `I don't know /${command.name}.\n\n${HELP}`);
+
+      case "sources":
+        return await send(token, chatId, renderSources(await librarySummary(db)));
 
       case "usage": {
         const allowance = await allowanceFor(db, owner, env.TELEGRAM_DAILY_TOKENS);
@@ -428,6 +486,7 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
           return await send(token, chatId, "That is too long for one question. Please keep it under 4,000 characters.");
         }
         await assertWithinDailyTokens(db, owner, env.TELEGRAM_DAILY_TOKENS);
+        await assertChannelWithinCeiling(db, CHANNEL, env.TELEGRAM_CHANNEL_DAILY_TOKENS);
 
         // Telegram clears "typing…" after five seconds or on the next message,
         // so one call covers the wait well enough without a refresh timer.
@@ -448,7 +507,7 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
       }
     }
   } catch (error) {
-    if (error instanceof DailyLimitError) {
+    if (error instanceof DailyLimitError || error instanceof ChannelCeilingError) {
       await send(token, chatId, error.message).catch(() => {});
       return;
     }

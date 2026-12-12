@@ -8,6 +8,7 @@
 
 import type { ErrorHandler } from "hono";
 import {
+  ChannelCeilingError,
   DailyLimitError,
   IlmiError,
   NotFoundError,
@@ -23,6 +24,7 @@ function statusFor(error: unknown): number {
   // and the difference tells a client whether to show an upgrade prompt or a
   // permissions error.
   if (error instanceof DailyLimitError) return 429;
+  if (error instanceof ChannelCeilingError) return 429;
   // A dependency failing is not the client's fault, and is worth retrying.
   if (error instanceof UpstreamError) return 502;
   if (error instanceof IlmiError && error.code === "not_implemented") return 501;
