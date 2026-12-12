@@ -1,0 +1,7 @@
+# Critical vulnerabilities that were ALREADY present when the vulnerability gate
+# was added (2026-12-12): the lockfiles plus the base images, each with a fixed
+# version available. Trivy skips these IDs, so the gate blocks only NEW ones.
+#
+# This is a debt list, not an allow-list. Upgrade the package, then delete its
+# line. To add a line for a new finding, give the reason and a date on the line
+# above it, and get it past review. See .github/workflows/security.yml.

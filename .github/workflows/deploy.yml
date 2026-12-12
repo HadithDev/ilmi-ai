@@ -2,16 +2,22 @@ name: Deploy
 
 # Mirrors the pipeline shape the other two repositories use, so that anyone who
 # has debugged a deploy there can debug one here.
+#
+# Pull requests into `main` run every gate and build + scan the image, but
+# never push it or deploy, so a PR shows whether it would pass before merge.
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
 # One deploy at a time. Newer commits queue rather than cancelling — a
 # half-finished rollout that gets cancelled leaves services on mixed versions.
+# PR runs (their own ref) only ever cancel superseded PR runs.
 concurrency:
   group: deploy-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   AWS_REGION: us-east-2
@@ -27,54 +33,53 @@ env:
   # reads like a malformed request rather than a missing resource. Check
   # `aws ecs describe-capacity-providers` before changing this.
   CAPACITY_PROVIDER: hadith-ec2-cp
+  TRIVY_SKIP_VERSION_CHECK: 'true'
+  TRIVY_DISABLE_TELEMETRY: 'true'
 
+# Least privilege: jobs read the repo and nothing else unless they say so.
+# id-token — required for OIDC — is granted only to the two jobs that use AWS.
+# Without it the credentials step fails immediately with an error that does
+# not mention permissions.
 permissions:
-  # Required for OIDC. Without it the credentials step fails immediately with
-  # an error that does not mention permissions.
-  id-token: write
   contents: read
 
 jobs:
-  # Runs before anything installs or builds: the build runs package scripts,
-  # which is exactly where the init-loader implant hooked in. See
-  # .github/implant-guard.py.
-  implant-guard:
-    name: Check for the init-loader implant
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 -I .github/implant-guard.py
+  # Gate: runs before anything installs or builds. Implant, secrets in new
+  # commits, dependency sources, known-malicious packages, new critical CVEs.
+  # See .github/workflows/security.yml.
+  security:
+    uses: ./.github/workflows/security.yml
 
   build:
-    needs: implant-guard
-    name: Build and push
+    needs: security
+    name: Build, scan and push
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     outputs:
       image: ${{ steps.meta.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - id: meta
         run: echo "image=${ECR_REPO}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
-          aws-region: ${{ env.AWS_REGION }}
-
-      - uses: aws-actions/amazon-ecr-login@v2
-
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       # No QEMU step. The Dockerfile builds natively on this x86 runner and
       # emits portable JS; only the small runtime layer is arm64. See the
       # comment at the top of infra/docker/Dockerfile before changing this.
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: infra/docker/Dockerfile
           platforms: linux/arm64
-          push: true
+          # Built into the runner's Docker daemon only. Nothing reaches ECR
+          # until the scan below passes.
+          load: true
+          push: false
           # Two tags: a moving branch tag for convenience, and an immutable
           # SHA tag. Task definitions pin the SHA, which is what makes rollback
           # a matter of redeploying a previous revision.
@@ -84,14 +89,48 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - uses: ./.github/actions/install-scanners
+
+      # What the image actually contains (Alpine packages plus the bundled
+      # dependencies), which the repository scan cannot see. A CRITICAL with a
+      # fix that is not in .trivyignore blocks; so does a HIGH/CRITICAL secret
+      # baked into a layer.
+      - name: Scan image
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          trivy image --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore --ignore-policy .github/trivy-ignore.rego --exit-code 1 "$IMAGE"
+          trivy image --quiet --scanners secret --severity HIGH,CRITICAL \
+            --exit-code 1 "$IMAGE"
+
+      - if: github.event_name != 'pull_request'
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - if: github.event_name != 'pull_request'
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      # Pushes the exact image that was scanned, not a rebuild of it.
+      - name: Push scanned image
+        if: github.event_name != 'pull_request'
+        run: docker push --all-tags "$ECR_REPO"
+
   deploy:
     name: Deploy
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
           aws-region: ${{ env.AWS_REGION }}

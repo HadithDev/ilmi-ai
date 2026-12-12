@@ -1,6 +1,6 @@
 ---
 title: The init-loader implant (December 2026)
-updated: 2026-12-10
+updated: 2026-12-12
 ---
 
 # The init-loader implant
@@ -41,7 +41,8 @@ public Ethereum API providers, so blocking one domain does not stop it.
   appended payloads stripped, `node init &&` removed. Every commit hash from the first infected
   commit onward changed. **Old clones must be deleted and re-cloned, never pulled or merged** — a
   merge brings the implant straight back.
-- `implant-guard` workflow on every push and pull request; deploy jobs `need` it.
+- `implant-guard` on every push and pull request; deploy jobs `need` it. Since 2026-12-12 it is a
+  job of `security.yml` beside the supply-chain and secret scans — see [[ci-security-gates]].
 
 ## Still open
 

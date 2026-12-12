@@ -1,0 +1,18 @@
+# Keeps the commit-SHA pins on GitHub Actions current. Actions are pinned by SHA,
+# not by tag, because a tag can be moved to malicious code after the fact
+# (tj-actions/changed-files 2025, trivy-action 2026-03). A pin never updates on
+# its own, so without this it would quietly go stale.
+#
+# The 7-day cooldown means a release is a week old before it is proposed —
+# both of those compromises were found within days.
+#
+# Scanner binaries in .github/actions/install-scanners are NOT covered; they are
+# pinned by checksum and upgraded by hand (see that file).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

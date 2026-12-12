@@ -43,6 +43,7 @@ does not serve the current phase does not go in.
 | Note | What it answers |
 |---|---|
 | [[local-dev]] | Getting it running, and seeding from production |
+| [[ci-security-gates]] | What must pass before a deploy, the baselines, and what to do when it fails |
 | [[runbooks]] | Sync a book · rebuild the graph · force a re-derivation · diagnose empty retrieval |
 
 ## Quality
@@ -73,6 +74,7 @@ does not serve the current phase does not go in.
 | [[adr-013-external-channel-subjects]] | Channels own their users; Ilmi stores an opaque, namespaced subject |
 | [[adr-014-token-allowance]] | The daily allowance is tokens, summed from the messages table |
 | [[adr-015-telegram-public-bot]] | Telegram is a public bot: per-user allowance plus a channel ceiling, private chats, answered out of band |
+| [[adr-016-open-source-ci-security-gates]] | Open-source scanners gate every deploy; no paid GitHub Advanced Security |
 
 ## Related
 

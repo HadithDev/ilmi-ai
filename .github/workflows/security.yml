@@ -1,0 +1,113 @@
+name: Security
+
+# The security gate. Every deploy pipeline in this repository calls this
+# workflow and `needs:` it, so nothing is built, pushed to ECR or rolled onto
+# ECS until all of these pass. It also runs on its own for every push and pull
+# request, so a problem shows up on the branch, not at deploy time.
+#
+#   implant-guard   the 2026-12 `init` loader in any of its known shapes
+#   supply-chain    lockfile sources, install hooks, known-MALICIOUS packages
+#                   (OSV MAL-*), and any NEW critical CVE with a fix available
+#   secrets         credentials added by the commits being pushed
+#
+# Every job here reads files only. None of them runs npm, bun or node, because
+# the thing they look for runs on exactly that.
+#
+# Do not weaken a rule to get a build green. Find out what tripped it first.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_SKIP_VERSION_CHECK: 'true'
+  TRIVY_DISABLE_TELEMETRY: 'true'
+
+jobs:
+  implant-guard:
+    name: Init-loader implant
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 -I .github/implant-guard.py
+
+  supply-chain:
+    name: Dependencies (sources, malware, new critical CVEs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Lockfile sources and install hooks
+        run: python3 -I .github/supply-chain-guard.py
+
+      - uses: ./.github/actions/install-scanners
+
+      # OSV carries the OpenSSF malicious-packages feed as MAL-* ids. Ordinary
+      # CVEs in this report are NOT blocking here (Trivy handles those below,
+      # against a baseline); only malware is.
+      - name: Known-malicious packages
+        run: |
+          set +e
+          osv-scanner scan source -r --offline-vulnerabilities --download-offline-databases \
+            --format json --output osv.json .
+          rc=$?
+          set -e
+          # 0 = nothing found, 1 = vulnerabilities found (judged below),
+          # 128 = no lockfiles. Anything else means the scan itself failed, and
+          # a scan that did not run must not read as a pass.
+          case $rc in 0|1) ;; 128) echo '{"results":[]}' > osv.json ;; *) echo "::error::osv-scanner failed ($rc)"; exit 1 ;; esac
+          python3 -I .github/supply-chain-guard.py --osv osv.json
+
+      # Blocks on a CRITICAL vulnerability that has a fixed version and is not
+      # already listed in .trivyignore. That file is the baseline of what was
+      # already there when the gate was added (2026-12-12): those are debt to
+      # pay down, not a reason to stop every deploy. Anything new must either be
+      # fixed or added there with a reason — in review, where someone sees it.
+      - name: New critical vulnerabilities
+        run: |
+          trivy fs --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore --ignore-policy .github/trivy-ignore.rego --skip-dirs '**/node_modules' --exit-code 1 .
+
+  secrets:
+    name: Secrets in new commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-scanners
+
+      # Scans only the commits this push or PR adds. If that range cannot be
+      # worked out — a new branch, or a force-push whose old head is gone, which
+      # is exactly how the implant re-entered — it scans the whole history.
+      # Secrets that were already in history when the gate was added are listed
+      # by fingerprint in .gitleaksignore; they are leaked and must be rotated,
+      # and blocking every build on them would not un-leak them.
+      - name: Gitleaks
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          range="$SHA"
+          if [ "$EVENT" = pull_request ] && git cat-file -e "$PR_BASE^{commit}" 2>/dev/null; then
+            range="$PR_BASE..$SHA"
+          elif [ -n "${BEFORE:-}" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] \
+               && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$SHA"
+          fi
+          echo "scanning: $range"
+          gitleaks git --no-banner --redact --log-opts="$range" --exit-code 1 .
