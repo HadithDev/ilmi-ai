@@ -1,0 +1,10 @@
+# Secrets that were ALREADY in this repository's history when the secrets gate
+# was added (2026-12-12), listed by gitleaks fingerprint (commit:file:rule:line).
+# No secret values are stored here.
+#
+# Every entry is a credential that has been public to anyone with read access
+# since that commit. Listing it here only stops it blocking every build; it does
+# NOT make it safe. Rotate it, then leave the line (the commit is still there).
+#
+# Never add a line to get a new finding past the gate unless it is a confirmed
+# false positive, and say so in the commit message.
