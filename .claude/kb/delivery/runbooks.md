@@ -1,6 +1,6 @@
 ---
 title: Runbooks
-updated: 2026-11-15
+updated: 2026-12-12
 ---
 
 # Runbooks
@@ -80,6 +80,21 @@ Work down this list before suspecting the data. Every item here has actually hap
 | **Postgres** — conversations, feedback | **Irreplaceable.** Nobody can reconstruct what was asked or answered | Point-in-time recovery |
 | **Neo4j** | Snapshots to avoid re-paying the embedding bill, **not** to avoid loss | Periodic snapshot |
 | **The gold set** | Small, slow to produce, and the only thing that says whether anything works | Version control, not a database |
+| **Source code** | Off-GitHub copy if the repository or account is lost | Weekly zip + git bundle to S3 — see below |
+
+### Weekly source-code backup
+
+`.github/workflows/source-backup.yml` runs every Saturday at 20:00 UTC, and on manual dispatch. It
+uploads a zip of `main` and a git bundle (every branch and tag) to
+`s3://hadith-dr-backups-307299358414/source/latest/<repo>.{zip,bundle}`, overwriting the previous
+week's. The Sunday backup task folds these into the weekly downloadable zip.
+
+Auth is GitHub OIDC into the IAM role `hadith-backup-github`, which may only write under `source/`.
+No keys are stored anywhere. **The role trusts only `refs/heads/main`**: the job is skipped on any
+other ref, and the role would refuse it anyway. Rename the default branch and the backup stops.
+
+The same file lives in all five HadithDev repositories. Change it in all of them together, because
+the bucket and role names must match the backup infrastructure.
 
 ## Related
 [[local-dev]] · [[ingestion]] · [[known-issues]]
