@@ -9,6 +9,7 @@
 
 import { createLlmClient, type LlmClient } from "./client.ts";
 import { createOpenRouterLlmClient } from "./openrouter.ts";
+import type { Job } from "./models.ts";
 
 export type LlmProvider = "openrouter" | "anthropic";
 
@@ -18,6 +19,8 @@ export interface ProviderConfig {
   anthropicApiKey?: string | undefined;
   appUrl?: string | undefined;
   appName?: string | undefined;
+  /** Per-job OpenRouter model ids. OpenRouter only. */
+  models?: Partial<Record<Job, string>>;
 }
 
 /**
@@ -55,5 +58,6 @@ export function createModelClient(config: ProviderConfig): LlmClient {
     apiKey: config.openrouterApiKey,
     ...(config.appUrl ? { appUrl: config.appUrl } : {}),
     ...(config.appName ? { appName: config.appName } : {}),
+    ...(config.models ? { models: config.models } : {}),
   });
 }

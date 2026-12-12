@@ -44,7 +44,8 @@ COPY . .
 RUN bun build apps/server/src/index.ts            --target=bun --outfile=dist/server.js \
  && bun build apps/ingest/src/index.ts            --target=bun --outfile=dist/ingest.js \
  && bun build apps/enrich/src/index.ts            --target=bun --outfile=dist/enrich.js \
- && bun build packages/core/src/db/migrate.ts     --target=bun --outfile=dist/migrate.js
+ && bun build packages/core/src/db/migrate.ts     --target=bun --outfile=dist/migrate.js \
+ && bun build apps/server/src/ops/compare-models.ts --target=bun --outfile=dist/compare-models.js
 
 # The browser client, served by the server from its own origin — `apps/web`
 # sets a RELATIVE API base on exactly that assumption, and until this stage

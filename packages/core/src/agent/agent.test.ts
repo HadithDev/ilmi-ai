@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import type { AskRequest } from "@ilmi/contracts";
 import type { LlmClient, LlmRequest } from "../llm/client.ts";
 import type { EvidenceExpander, RetrievalQuery, RetrievalResult, Retriever } from "../retrieval/index.ts";
-import { DEPTH_BUDGET, createAgent, interleave } from "./agent.ts";
+import { DEPTH_BUDGET, createAgent, interleave, normaliseForQuote, unverifiedQuotes } from "./agent.ts";
 import { parseDecision } from "./router.ts";
 import { CHAT_RULES, GENERAL_RULES, GROUNDING_RULES } from "./types.ts";
 
@@ -243,5 +243,50 @@ describe("interleave", () => {
   it("gives each phrasing its best hit first and drops repeats", () => {
     const ids = interleave([[hadith("1"), hadith("2")], [hadith("2"), hadith("3")], []]).map((h) => h.hadithId);
     expect(ids).toEqual(["1", "2", "3"] as never);
+  });
+});
+
+describe("quotation check (adr-018)", () => {
+  const src = normaliseForQuote("Whoever forgets that he is fasting and eats or drinks should complete his fast.");
+
+  it("accepts an exact or elided quotation, whatever the punctuation", () => {
+    expect(unverifiedQuotes("It is reported: “Whoever forgets that he is fasting and eats or drinks” [1].", src)).toEqual([]);
+    expect(unverifiedQuotes("“Whoever forgets that he is fasting … should complete his fast” [1]", src)).toEqual([]);
+  });
+
+  it("flags a smoothed quotation and ignores short phrases", () => {
+    expect(unverifiedQuotes("“Anyone who eats by accident may simply continue fasting” [1]", src)).toHaveLength(1);
+    expect(unverifiedQuotes("the so-called “forgetfulness exception”", src)).toEqual([]);
+  });
+
+  it("rewrites on the default model when a quotation is not in the sources", async () => {
+    const { llm, calls } = fakeLlm({
+      route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
+      prose: "It says “this sentence is not in any source at all” [1].",
+    });
+    await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
+    const writes = calls.filter((c) => c.job === "generation");
+    expect(writes).toHaveLength(2);
+    expect(writes[1]!.preferDefault).toBe(true);
+  });
+});
+
+describe("second look on partial", () => {
+  it("searches once more for a concise answer the judge calls partial, then re-judges", async () => {
+    const { llm, calls } = fakeLlm({
+      route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
+      judge: "partial",
+    });
+    let options: unknown;
+    const expander: EvidenceExpander = {
+      async expand(_q, seeds, _tried, _u, opts) {
+        options = opts;
+        return { hadiths: [...seeds, hadith("7")], steps: [] };
+      },
+    };
+    const res = await createAgent({ llm, retriever: fakeRetriever().retriever, expander }).answer(ask("q"), "c");
+    expect(options).toEqual({ maxRounds: 1, traverse: false });
+    expect(calls.filter((c) => c.job === "reflection")).toHaveLength(2);
+    expect(res.citations).toHaveLength(3);
   });
 });

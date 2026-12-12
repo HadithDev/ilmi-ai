@@ -94,6 +94,9 @@ interface Plan {
   traversal: TraversalStep[];
   sufficiency: Sufficiency;
   allowedIds: ReadonlySet<string>;
+  /** Every source text, normalised, for checking quotations. Empty when
+   *  nothing was cited, which also switches the check off. */
+  sourceText: string;
   llmRequest: LlmRequest;
 }
 
@@ -173,9 +176,33 @@ export function createAgent(deps: AgentDeps): Agent {
     }
 
     onStage("searching the corpus");
-    const { hadiths, traversal } = await gather(request, decision, depth, speculative, meter);
-    const sources = renderSources(hadiths);
-    const sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+    const gathered = await gather(request, decision, depth, speculative, meter);
+    let { hadiths, traversal } = gathered;
+    let sources = renderSources(hadiths);
+    let sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+
+    // A concise answer the judge calls partial gets one more look before it
+    // settles for "the sources only partly cover this": one planned search,
+    // no traversal, then judged again. Detailed answers have already done
+    // this in `gather`. Kept to partial — on `none` the first search found
+    // nothing relevant at all, and a reworded search of the same corpus
+    // rarely changes that, while it always costs a planner call.
+    if (sufficiency === "partial" && depth === "concise" && deps.expander) {
+      const second = await deps.expander.expand(
+        { question: decision.standalone, language: request.language, limit: budget.evidence },
+        hadiths,
+        gathered.tried,
+        meter.record,
+        { maxRounds: 1, traverse: false },
+      );
+      const before = new Set(hadiths.map((h) => h.hadithId));
+      if (second.hadiths.some((h) => !before.has(h.hadithId))) {
+        hadiths = second.hadiths;
+        traversal = [...traversal, ...second.steps];
+        sources = renderSources(hadiths);
+        sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+      }
+    }
 
     if (sufficiency === "none") {
       // Retrieved narrations that do not address the question are not shown:
@@ -187,6 +214,7 @@ export function createAgent(deps: AgentDeps): Agent {
         traversal,
         sufficiency,
         allowedIds: new Set(),
+        sourceText: "",
         llmRequest: {
           job: "quick",
           system: GROUNDING_RULES,
@@ -205,6 +233,9 @@ export function createAgent(deps: AgentDeps): Agent {
       // Numbered from 1 so the markers in the prose line up with the
       // references a reader sees beside it.
       allowedIds: new Set(hadiths.map((h) => String(h.hadithId))),
+      sourceText: normaliseForQuote(
+        hadiths.flatMap((h) => [h.text.ar, h.text.en, h.text.ur, h.isnadText]).filter(Boolean).join(" \n "),
+      ),
       llmRequest: {
         job: "generation",
         system: GROUNDING_RULES,
@@ -243,7 +274,7 @@ export function createAgent(deps: AgentDeps): Agent {
     depth: AnswerDepth,
     speculative: Promise<Settled<RetrievalResult>>,
     meter: Meter,
-  ): Promise<{ hadiths: RetrievedHadith[]; traversal: TraversalStep[] }> {
+  ): Promise<{ hadiths: RetrievedHadith[]; traversal: TraversalStep[]; tried: string[] }> {
     const limit = DEPTH_BUDGET[depth].evidence;
     const seen = new Set([request.question.trim().toLowerCase()]);
     const phrasings: string[] = [];
@@ -291,7 +322,34 @@ export function createAgent(deps: AgentDeps): Agent {
       traversal = [...traversal, ...expanded.steps];
     }
 
-    return { hadiths, traversal };
+    return { hadiths, traversal, tried: [request.question, ...phrasings] };
+  }
+
+  /**
+   * Rewrite once on the Claude default if the answer quotes anything the
+   * sources do not contain.
+   *
+   * The writer is an open model by default (adr-018), and the failure that
+   * makes that risky is specific: smoothing a verified translation inside
+   * quotation marks, which reads as the hadith saying something it does not.
+   * The citation validator cannot see it — the [n] is real, the words are
+   * not. So quotations are checked against the source text and an answer
+   * that fails is written again by the model that has been holding this rule.
+   * If the rewrite also fails, it is kept and logged: it is still grounded
+   * apart from the wording, and refusing would leave the reader with nothing.
+   */
+  async function verifyQuotes(p: Plan, prose: string): Promise<string> {
+    if (!p.sourceText) return prose;
+    const bad = unverifiedQuotes(prose, p.sourceText);
+    if (bad.length === 0) return prose;
+
+    console.warn(JSON.stringify({ level: "warn", message: "answer quoted text not in its sources; rewriting", quotes: bad.slice(0, 3) }));
+    const rewritten = await deps.llm.complete({ ...p.llmRequest, preferDefault: true });
+    const still = unverifiedQuotes(rewritten, p.sourceText);
+    if (still.length > 0) {
+      console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", quotes: still.slice(0, 3) }));
+    }
+    return rewritten;
   }
 
   function respond(
@@ -324,7 +382,7 @@ export function createAgent(deps: AgentDeps): Agent {
       // see would undercount every question.
       const meter = createUsageMeter();
       const p = await plan(request, conversationId, meter, () => {});
-      const prose = await deps.llm.complete(p.llmRequest);
+      const prose = await verifyQuotes(p, await deps.llm.complete(p.llmRequest));
       return respond(request, conversationId, p, prose, meter.total);
     },
 
@@ -356,7 +414,10 @@ export function createAgent(deps: AgentDeps): Agent {
       // entirely, and an unknown marker renders as inert text rather than a
       // false citation — the prose around it is still grounded. Usage is read
       // after the stream has drained: adapters report it on the last frame.
-      yield { type: "done", response: respond(request, conversationId, p, prose, meter.total) };
+      // A failed quotation check replaces the streamed prose in `done`; every
+      // client renders the final response over what was streamed.
+      const checked = await verifyQuotes(p, prose);
+      yield { type: "done", response: respond(request, conversationId, p, checked, meter.total) };
     },
   };
 }
@@ -373,6 +434,7 @@ function unsourced(routeName: "chat" | "general", depth: AnswerDepth) {
     // answer that cites nothing. Channels render the route, not this.
     sufficiency: "none" as const,
     allowedIds: new Set<string>(),
+    sourceText: "",
   };
 }
 
@@ -402,6 +464,46 @@ function historyBlock(history: readonly Turn[]): string {
     "Earlier in this conversation (context only — not a source, do not cite it):",
     ...recent.map((t) => `${t.role}: ${t.content.length > WRITER_TURN_CHARS ? `${t.content.slice(0, WRITER_TURN_CHARS)}…` : t.content}`),
   ].join("\n");
+}
+
+/**
+ * Fold text to a comparison key: no diacritics or tatweel, no punctuation,
+ * one space. A throwaway key for matching, never shown.
+ */
+export function normaliseForQuote(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/\u0640/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/** Quotations shorter than this are phrases, not quotations of a text. */
+const MIN_QUOTE_WORDS = 4;
+
+/**
+ * Quoted passages in `prose` that do not appear in the sources.
+ *
+ * Reads “…”, «…» and "…". A quotation with an ellipsis is checked piece by
+ * piece, since eliding is legitimate and paraphrasing is not. Exported for
+ * tests.
+ */
+export function unverifiedQuotes(prose: string, normalisedSources: string): string[] {
+  const quotes = [...prose.matchAll(/“([^”]+)”|«([^»]+)»|"([^"\n]+)"/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
+  const bad: string[] = [];
+  for (const quote of quotes) {
+    for (const piece of quote.split(/\.\.\.|…/)) {
+      const key = normaliseForQuote(piece);
+      if (key.split(" ").filter(Boolean).length < MIN_QUOTE_WORDS) continue;
+      if (!normalisedSources.includes(key)) {
+        bad.push(piece.trim());
+        break;
+      }
+    }
+  }
+  return bad;
 }
 
 /** Round-robin merge, first occurrence wins. Exported for tests. */

@@ -73,6 +73,20 @@ const EnvSchema = z.object({
    * rounds have not found the evidence, the corpus usually does not contain
    * it, and saying so is a correct answer.
    */
+  /**
+   * OpenRouter model id per job, replacing the Claude default (adr-018).
+   * Unset keeps the default. A failing override falls back to the default
+   * for that call and logs a warning, so a typo degrades rather than breaks.
+   *
+   *   MODEL_ROUTE       the router: chat / general / evidence, as JSON
+   *   MODEL_QUICK       small-talk replies and the no-evidence reply
+   *   MODEL_REFLECTION  the relevance judge and the search planner
+   *   MODEL_GENERATION  the answer writer, sourced and general
+   */
+  MODEL_ROUTE: z.string().min(1).optional(),
+  MODEL_QUICK: z.string().min(1).optional(),
+  MODEL_REFLECTION: z.string().min(1).optional(),
+  MODEL_GENERATION: z.string().min(1).optional(),
   RETRIEVAL_ROUNDS: z.coerce.number().int().min(0).max(4).default(0),
   /**
    * Narrations traversal may add — kitab siblings and shared narrators.

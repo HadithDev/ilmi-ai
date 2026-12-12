@@ -1,0 +1,126 @@
+name: Compare models
+
+# Runs `apps/server/src/ops/compare-models.ts` as a one-off ECS task on the
+# deployed ilmi-server image, against the live corpus, and prints its output
+# here. See adr-018.
+#
+#   mode=list     OpenRouter's catalogue for the candidate model families:
+#                 exact ids, prices, structured-output support. Free.
+#   mode=compare  30 questions through the full agent on the Claude defaults
+#                 and again on the candidate models. Spends model credit
+#                 (about 60 answers).
+#
+# Read-only against the database: nothing is persisted. It uses the live
+# ilmi-server task definition, so it sees the same secrets and network the
+# service does, with only the command and the candidate models overridden.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: list or compare
+        required: true
+        default: list
+        type: choice
+        options: [list, compare]
+      route:
+        description: Candidate model id for the router (blank keeps Claude)
+        required: false
+      quick:
+        description: Candidate for small-talk and no-evidence replies
+        required: false
+      reflection:
+        description: Candidate for the relevance judge and search planner
+        required: false
+      generation:
+        description: Candidate for the answer writer
+        required: false
+
+concurrency:
+  group: compare-models
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+  CLUSTER: hadith-cluster
+  CAPACITY_PROVIDER: hadith-ec2-cp
+
+jobs:
+  compare:
+    name: Compare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run the comparison task
+        env:
+          MODE: ${{ inputs.mode }}
+          ROUTE: ${{ inputs.route }}
+          QUICK: ${{ inputs.quick }}
+          REFLECTION: ${{ inputs.reflection }}
+          GENERATION: ${{ inputs.generation }}
+        run: |
+          set -euo pipefail
+          # Built with jq rather than interpolated, so a model id can never
+          # become part of the JSON's structure.
+          overrides=$(jq -n \
+            --arg mode "$MODE" --arg route "$ROUTE" --arg quick "$QUICK" \
+            --arg reflection "$REFLECTION" --arg generation "$GENERATION" \
+            '{containerOverrides: [{
+                name: "server",
+                command: ["bun", "run", "dist/compare-models.js"],
+                environment: ([
+                  {name: "COMPARE_MODE", value: $mode},
+                  {name: "CANDIDATE_MODEL_ROUTE", value: $route},
+                  {name: "CANDIDATE_MODEL_QUICK", value: $quick},
+                  {name: "CANDIDATE_MODEL_REFLECTION", value: $reflection},
+                  {name: "CANDIDATE_MODEL_GENERATION", value: $generation}
+                ] | map(select(.value != "")))
+              }]}')
+
+          arn=$(aws ecs run-task --cluster "$CLUSTER" \
+            --task-definition ilmi-server \
+            --capacity-provider-strategy capacityProvider=$CAPACITY_PROVIDER,weight=1 \
+            --started-by "compare-${GITHUB_RUN_ID}" \
+            --overrides "$overrides" \
+            --query 'tasks[0].taskArn' --output text)
+          echo "task $arn"
+          echo "TASK_ARN=$arn" >> "$GITHUB_ENV"
+
+          # `tasks-stopped` gives up after ten minutes; a comparison can take
+          # longer, so wait in rounds.
+          for _ in 1 2 3 4; do
+            aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$arn" && break || true
+          done
+
+      - name: Print the output
+        if: always()
+        run: |
+          set -euo pipefail
+          id="${TASK_ARN##*/}"
+          token=""
+          while :; do
+            if [ -z "$token" ]; then
+              page=$(aws logs get-log-events --log-group-name /ecs/ilmi-server \
+                --log-stream-name "ecs/server/$id" --start-from-head)
+            else
+              page=$(aws logs get-log-events --log-group-name /ecs/ilmi-server \
+                --log-stream-name "ecs/server/$id" --start-from-head --next-token "$token")
+            fi
+            echo "$page" | jq -r '.events[].message'
+            next=$(echo "$page" | jq -r '.nextForwardToken')
+            [ "$next" = "$token" ] && break
+            token="$next"
+          done
+          code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "exit code $code"
+          [ "$code" = "0" ]

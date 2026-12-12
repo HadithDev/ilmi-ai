@@ -39,6 +39,11 @@ const OPENROUTER_IDS: Record<ModelId, string> = {
   [MODELS.HAIKU_4_5]: "anthropic/claude-haiku-4.5",
 };
 
+/** The Claude model a job uses when no override is set. */
+export function defaultOpenRouterModel(job: Job): string {
+  return OPENROUTER_IDS[JOB_CONFIG[job].model];
+}
+
 /**
  * Jobs that could use the batch tier — currently none, and that is a finding
  * rather than an omission.
@@ -63,6 +68,18 @@ interface ChatResponse {
 
 export interface OpenRouterChatConfig {
   apiKey: string;
+  /**
+   * Any OpenRouter model id per job, replacing the Claude default for that
+   * job — the operator chose open models for writing and deciding on
+   * 2026-12-12 (adr-018). Set from `MODEL_<JOB>` env vars.
+   *
+   * An override that fails is retried once on the job's Claude default and
+   * logged. A mistyped id is a 400 on every call, and an answer that silently
+   * comes from the default is far better than no answer while someone finds
+   * the typo in the logs. A 402 (out of credit) is not retried: the default
+   * would be refused for the same reason.
+   */
+  models?: Partial<Record<Job, string>>;
   /** Sent as `HTTP-Referer`/`X-Title`; OpenRouter uses them for attribution. */
   appUrl?: string;
   appName?: string;
@@ -75,8 +92,14 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
     throw new UpstreamError("OPENROUTER_API_KEY is required", "openrouter");
   }
 
+  const overrides = config.models ?? {};
+
+  function defaultModelFor(job: Job): string {
+    return OPENROUTER_IDS[JOB_CONFIG[job].model];
+  }
+
   function modelFor(job: Job): string {
-    const id = OPENROUTER_IDS[JOB_CONFIG[job].model];
+    const id = overrides[job] ?? OPENROUTER_IDS[JOB_CONFIG[job].model];
     // Empty today — see BATCHABLE above. Kept as a seam so adding the real
     // batch API later is a change in one place.
     return BATCHABLE.has(job) ? `${id}:batch` : id;
@@ -91,12 +114,13 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
    * volatile content here silently invalidates the cache — nothing breaks, it
    * just costs more.
    */
-  function body(req: LlmRequest, stream: boolean) {
+  function body(req: LlmRequest, stream: boolean, model: string) {
     const config_ = JOB_CONFIG[req.job];
     const effort: Effort | undefined = req.effort === null ? undefined : (req.effort ?? config_.effort);
+    const isOverride = model !== defaultModelFor(req.job);
 
     return {
-      model: modelFor(req.job),
+      model,
       max_tokens: capFor(req),
       stream,
       // Without this the streamed response carries no usage at all and a
@@ -121,7 +145,22 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       // Only sent when the job asks for it. OpenRouter forwards it to vendors
       // that understand it and ignores it elsewhere, so an unsupported value
       // is not a 400 the way it is against the vendor directly.
-      ...(effort ? { reasoning: { effort } } : {}),
+      // `null` is an explicit "do not think". For Claude, omitting the field
+      // already means no thinking. For the open hybrid models (DeepSeek V4,
+      // Qwen) omitting it means their default, which is to reason — spending
+      // a concise answer's token cap and most of its wait before the first
+      // visible word — so an override is told outright.
+      ...(effort
+        ? { reasoning: { effort } }
+        : req.effort === null && isOverride
+          ? { reasoning: { enabled: false } }
+          : {}),
+      // Structured output is supported per ENDPOINT, not per model family. An
+      // open model served by a provider that ignores the schema returns free
+      // text, which the router reads as "search". Requiring the parameter makes
+      // OpenRouter pick an endpoint that honours it, or fail — and failing
+      // falls back to the Claude default, which does.
+      ...(req.responseSchema && isOverride ? { provider: { require_parameters: true } } : {}),
       // `strict` makes the provider enforce the shape rather than suggest it.
       // Verified working against anthropic/claude-haiku-4.5 through
       // OpenRouter's OpenAI-compatible endpoint.
@@ -149,14 +188,32 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
     };
   }
 
-  return {
-    async complete(req) {
+  /**
+   * Run `attempt` on the job's model; if that is an override and it fails for
+   * any reason but credit, run it once more on the Claude default.
+   */
+  async function withFallback<T>(req: LlmRequest, attempt: (model: string) => Promise<T>): Promise<T> {
+    const model = req.preferDefault ? defaultModelFor(req.job) : modelFor(req.job);
+    const fallback = defaultModelFor(req.job);
+    try {
+      return await attempt(model);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (model === fallback || /HTTP 402/.test(message)) throw error;
+      console.warn(
+        JSON.stringify({ level: "warn", message: "model override failed, using default", job: req.job, model, fallback, error: message.slice(0, 300) }),
+      );
+      return attempt(fallback);
+    }
+  }
+
+  async function completeWith(req: LlmRequest, model: string): Promise<string> {
       let response: Response;
       try {
         response = await doFetch(ENDPOINT, {
           method: "POST",
           headers: headers(),
-          body: JSON.stringify(body(req, false)),
+          body: JSON.stringify(body(req, false, model)),
         });
       } catch (cause) {
         throw new UpstreamError("Model request failed", "openrouter", { cause });
@@ -183,6 +240,34 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
         outputTokens: payload.usage?.completion_tokens ?? 0,
       });
       return text;
+  }
+
+  /** Open the stream; throws before the first byte if the request is refused,
+   *  which is the only point a fallback is still invisible to the reader. */
+  async function openStream(req: LlmRequest, model: string): Promise<Response> {
+    let response: Response;
+    try {
+      response = await doFetch(ENDPOINT, {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify(body(req, true, model)),
+      });
+    } catch (cause) {
+      throw new UpstreamError("Model stream failed", "openrouter", { cause });
+    }
+    if (!response.ok || !response.body) {
+      const detail = await response.text().catch(() => "");
+      throw new UpstreamError(
+        `Model stream rejected: HTTP ${response.status} ${detail.slice(0, 300)}`,
+        "openrouter",
+      );
+    }
+    return response;
+  }
+
+  return {
+    complete(req) {
+      return withFallback(req, (model) => completeWith(req, model));
     },
 
     stream(req) {
@@ -190,26 +275,8 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       // whole point of streaming here is that source cards and prose reach the
       // reader while the answer is still being written.
       return (async function* () {
-        let response: Response;
-        try {
-          response = await doFetch(ENDPOINT, {
-            method: "POST",
-            headers: headers(),
-            body: JSON.stringify(body(req, true)),
-          });
-        } catch (cause) {
-          throw new UpstreamError("Model stream failed", "openrouter", { cause });
-        }
-
-        if (!response.ok || !response.body) {
-          const detail = await response.text().catch(() => "");
-          throw new UpstreamError(
-            `Model stream rejected: HTTP ${response.status} ${detail.slice(0, 300)}`,
-            "openrouter",
-          );
-        }
-
-        const reader = response.body.getReader();
+        const response = await withFallback(req, (model) => openStream(req, model));
+        const reader = response.body!.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
         let inputTokens = 0;

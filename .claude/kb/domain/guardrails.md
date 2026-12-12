@@ -39,6 +39,25 @@ handle exactly that subset and nothing else, so anything outside it would show a
 The model listing sources itself is forbidden because a model-written list can name what was not
 retrieved; the reference list is built from validated citations.
 
+## The quotation check
+
+Rule 2 says a quotation is verbatim. The citation validator only checks that a `[n]` names a
+retrieved id; it cannot see words put inside quotation marks that the source never says. Open models
+paraphrase inside quotation marks more than Claude does ([[adr-018-open-models-per-job]]), so this
+is checked mechanically, on **evidence answers only**:
+
+- Every quoted passage of **4 or more words** (`"..."` curly, `«...»`, straight) is compared against
+  the retrieved source texts after normalisation (diacritics, tatweel and punctuation stripped).
+  A quote with an elision (`...`) is checked piece by piece.
+- If any quote is not in the sources, the answer is **rewritten once on the Claude default**
+  (`preferDefault`). If the rewrite still fails the check, it is **kept and logged**, not dropped:
+  the answer still carries validated citations, and a refusal here would punish a good answer for
+  one loose quote. That is a choice, and it means the check is not a hard gate.
+- In streaming, the prose has already gone out; the corrected answer replaces it in the `done` event.
+- Not covered: quotes shorter than 4 words, paraphrase without quotation marks, a quote assembled from
+  two different sources, and a translation presented as a quote of the Arabic. Not measured for false
+  rejections on Urdu or Arabic text ([[known-issues]]).
+
 ## The general route is a deliberate exception to rule 1
 
 On 2026-12-12 the operator decided that a question needing no religious evidence may be answered

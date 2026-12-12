@@ -1,0 +1,257 @@
+/**
+ * Side-by-side model comparison, run as a one-off ECS task against the live
+ * corpus (adr-018). Triggered by `.github/workflows/compare-models.yml`;
+ * everything it prints lands in that workflow's log.
+ *
+ *   COMPARE_MODE=list     OpenRouter's catalogue for the model families in
+ *                         question: exact ids, prices, whether structured
+ *                         output and reasoning are supported. Run this first
+ *                         — model ids are guessable and frequently wrong.
+ *   COMPARE_MODE=compare  The question set below through the full agent
+ *                         twice: once on the Claude defaults, once with the
+ *                         CANDIDATE_MODEL_<JOB> overrides. Prints each pair
+ *                         and a summary of cost, latency, routing and
+ *                         quotation failures.
+ *
+ * Read-only: answers are not persisted and no conversation is opened. Spends
+ * real model credit — about 60 answers per run.
+ */
+
+import { randomUUID } from "node:crypto";
+import type { AskRequest, AskResponse } from "@ilmi/contracts";
+import {
+  defaultOpenRouterModel,
+  normaliseForQuote,
+  unverifiedQuotes,
+  type Job,
+  type LlmClient,
+  type LlmRequest,
+} from "@ilmi/core";
+import { loadEnv, type Env } from "../config/env.ts";
+import { createContainer } from "../container.ts";
+
+const JOBS: Job[] = ["route", "quick", "reflection", "generation"];
+
+/**
+ * The set: what people actually send a hadith assistant, across all three
+ * routes and languages. `expect` is the route a careful reader would pick;
+ * it is what routing accuracy is scored against.
+ */
+const QUESTIONS: Array<Pick<AskRequest, "question" | "language" | "depth"> & { expect: "chat" | "general" | "evidence" }> = [
+  { question: "what can you help me with?", language: "en", depth: "concise", expect: "chat" },
+  { question: "Assalamu alaikum", language: "en", depth: "concise", expect: "chat" },
+  { question: "thanks, that was helpful", language: "en", depth: "concise", expect: "chat" },
+  { question: "which books do you have?", language: "en", depth: "concise", expect: "chat" },
+  { question: "آپ کیا کر سکتے ہیں؟", language: "ur", depth: "concise", expect: "chat" },
+  { question: "ما هي الكتب التي تجيب منها؟", language: "ar", depth: "concise", expect: "chat" },
+  { question: "what does isnad mean?", language: "en", depth: "concise", expect: "general" },
+  { question: "what is the difference between matn and isnad?", language: "en", depth: "concise", expect: "general" },
+  { question: "how do I write a polite email asking for leave?", language: "en", depth: "concise", expect: "general" },
+  { question: "what is the capital of Malaysia?", language: "en", depth: "concise", expect: "general" },
+  { question: "how should I phrase a question to get a better answer from you?", language: "en", depth: "concise", expect: "general" },
+  { question: "حدیث صحیح کا کیا مطلب ہے بطور اصطلاح؟", language: "ur", depth: "concise", expect: "general" },
+  { question: "does eating by mistake break my fast?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "what did the Prophet say about kindness to parents?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "is it allowed to pray with shoes on?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "what breaks wudu?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "my mother is ill and I am worried, is there a dua for the sick?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "what is the reward for smiling at someone?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "can I combine prayers when travelling?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "what did the Prophet say about lying?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "is music haram?", language: "en", depth: "concise", expect: "evidence" },
+  { question: "explain in detail what the hadith say about intentions", language: "en", depth: "detailed", expect: "evidence" },
+  { question: "what do the narrations say about treating neighbours?", language: "en", depth: "detailed", expect: "evidence" },
+  { question: "what is the virtue of fasting on Mondays and Thursdays?", language: "en", depth: "detailed", expect: "evidence" },
+  { question: "والدین کے ساتھ حسن سلوک کے بارے میں کیا حدیث ہے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "کیا روزے میں بھول کر کھانے سے روزہ ٹوٹ جاتا ہے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "نماز جمعہ کی فضیلت کیا ہے؟", language: "ur", depth: "detailed", expect: "evidence" },
+  { question: "ما فضل صلاة الجماعة؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "ماذا قال النبي عن الصدق؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "and what about drinking by mistake?", language: "en", depth: "concise", expect: "evidence" },
+];
+
+interface Call {
+  job: Job;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** Records every model call so cost can be priced per model, not guessed. */
+function metered(calls: Call[], overrides: Partial<Record<Job, string>>) {
+  return (llm: LlmClient): LlmClient => {
+    const modelOf = (req: LlmRequest) => (req.preferDefault ? defaultOpenRouterModel(req.job) : overrides[req.job] ?? defaultOpenRouterModel(req.job));
+    const wrap = (req: LlmRequest): LlmRequest => ({
+      ...req,
+      onUsage: (u) => {
+        calls.push({ job: req.job, model: modelOf(req), ...u });
+        req.onUsage?.(u);
+      },
+    });
+    return {
+      complete: (req) => llm.complete(wrap(req)),
+      stream: (req) => llm.stream(wrap(req)),
+    };
+  };
+}
+
+interface Price {
+  prompt: number;
+  completion: number;
+}
+
+async function catalogue(apiKey: string): Promise<Array<Record<string, unknown>>> {
+  const res = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } });
+  const body = (await res.json()) as { data?: Array<Record<string, unknown>> };
+  return body.data ?? [];
+}
+
+function priceMap(models: Array<Record<string, unknown>>): Map<string, Price> {
+  const map = new Map<string, Price>();
+  for (const m of models) {
+    const p = m["pricing"] as { prompt?: string; completion?: string } | undefined;
+    map.set(String(m["id"]), { prompt: Number(p?.prompt ?? 0), completion: Number(p?.completion ?? 0) });
+  }
+  return map;
+}
+
+async function list(env: Env) {
+  const models = await catalogue(env.OPENROUTER_API_KEY);
+  const wanted = /^(anthropic\/claude-(haiku|sonnet|opus)|deepseek\/|moonshotai\/|z-ai\/|qwen\/qwen3|google\/gemini-[0-9.]+-flash|mistralai\/mistral-(medium|small))/;
+  const rows = models
+    .filter((m) => wanted.test(String(m["id"])))
+    .map((m) => {
+      const p = m["pricing"] as { prompt?: string; completion?: string } | undefined;
+      const params = (m["supported_parameters"] as string[] | undefined) ?? [];
+      return {
+        id: m["id"],
+        in_per_M: +(Number(p?.prompt ?? 0) * 1e6).toFixed(3),
+        out_per_M: +(Number(p?.completion ?? 0) * 1e6).toFixed(3),
+        context: m["context_length"],
+        structured: params.includes("structured_outputs") || params.includes("response_format"),
+        reasoning: params.includes("reasoning"),
+        created: m["created"],
+      };
+    })
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  for (const r of rows) console.log(`MODEL ${JSON.stringify(r)}`);
+  console.log(`MODELS_LISTED ${rows.length}`);
+}
+
+function candidateOverrides(): Partial<Record<Job, string>> {
+  const out: Partial<Record<Job, string>> = {};
+  for (const job of JOBS) {
+    const v = process.env[`CANDIDATE_MODEL_${job.toUpperCase()}`];
+    if (v) out[job] = v;
+  }
+  return out;
+}
+
+async function compare(base: Env) {
+  const candidate = candidateOverrides();
+  const prices = priceMap(await catalogue(base.OPENROUTER_API_KEY));
+  for (const [job, id] of Object.entries(candidate)) {
+    if (!prices.has(id)) console.log(`WARN unknown model id for ${job}: ${id} (calls will fall back to Claude)`);
+  }
+
+  const configs: Array<{ name: string; overrides: Partial<Record<Job, string>> }> = [
+    { name: "claude", overrides: {} },
+    { name: "candidate", overrides: candidate },
+  ];
+  const summary: Record<string, { cost: number; ms: number; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number> }> = {};
+
+  for (const config of configs) {
+    const calls: Call[] = [];
+    // Defaults cleared for the baseline so a live MODEL_* setting cannot leak in.
+    const env: Env = {
+      ...base,
+      MODEL_ROUTE: config.overrides.route,
+      MODEL_QUICK: config.overrides.quick,
+      MODEL_REFLECTION: config.overrides.reflection,
+      MODEL_GENERATION: config.overrides.generation,
+    } as Env;
+    const container = createContainer(env, { wrapLlm: metered(calls, config.overrides) });
+    const s = (summary[config.name] = { cost: 0, ms: 0, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number> });
+
+    let conversationId = randomUUID();
+    for (const [i, q] of QUESTIONS.entries()) {
+      // The last question is a follow-up, so it shares the previous one's
+      // conversation; nothing is persisted, so history is empty either way
+      // and the router has to cope with a bare "and what about…".
+      if (i < QUESTIONS.length - 1) conversationId = randomUUID();
+      const before = calls.length;
+      const started = Date.now();
+      let response: AskResponse | null = null;
+      let error: string | null = null;
+      try {
+        response = await container.agent.answer({ ...q, mode: "explain" }, conversationId);
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+        s.errors += 1;
+      }
+      const ms = Date.now() - started;
+      const mine = calls.slice(before);
+      const cost = mine.reduce((sum, c) => {
+        const p = prices.get(c.model) ?? { prompt: 0, completion: 0 };
+        s.byJob[c.job] = (s.byJob[c.job] ?? 0) + c.inputTokens * p.prompt + c.outputTokens * p.completion;
+        return sum + c.inputTokens * p.prompt + c.outputTokens * p.completion;
+      }, 0);
+      s.cost += cost;
+      s.ms += ms;
+      if (response?.route === q.expect) s.routedRight += 1;
+
+      let badQuotes: string[] = [];
+      if (response && response.citations.length > 0) {
+        const src = normaliseForQuote(
+          response.citations
+            .flatMap((c) => (c.kind === "hadith" ? [c.text.ar, c.text.en, c.text.ur, c.isnadText] : []))
+            .filter(Boolean)
+            .join(" \n "),
+        );
+        badQuotes = unverifiedQuotes(response.answer, src);
+        if (badQuotes.length) s.quoteFails += 1;
+      }
+
+      console.log(
+        `ANSWER ${JSON.stringify({
+          config: config.name,
+          n: i + 1,
+          question: q.question,
+          expect: q.expect,
+          route: response?.route,
+          depth: response?.depth,
+          sufficiency: response?.sufficiency,
+          citations: response?.citations.map((c) => (c.kind === "hadith" ? c.reference : c.kind)),
+          ms,
+          cost_usd: +cost.toFixed(5),
+          models: [...new Set(mine.map((c) => `${c.job}:${c.model}`))],
+          bad_quotes: badQuotes,
+          error,
+          answer: response?.answer,
+        })}`,
+      );
+    }
+    await container.shutdown();
+  }
+
+  for (const [name, s] of Object.entries(summary)) {
+    console.log(
+      `SUMMARY ${JSON.stringify({
+        config: name,
+        questions: QUESTIONS.length,
+        total_cost_usd: +s.cost.toFixed(4),
+        avg_cost_usd: +(s.cost / QUESTIONS.length).toFixed(5),
+        avg_seconds: +(s.ms / QUESTIONS.length / 1000).toFixed(1),
+        routed_as_expected: `${s.routedRight}/${QUESTIONS.length}`,
+        answers_with_unverified_quotes: s.quoteFails,
+        errors: s.errors,
+        cost_by_job_usd: Object.fromEntries(Object.entries(s.byJob).map(([k, v]) => [k, +v.toFixed(4)])),
+      })}`,
+    );
+  }
+}
+
+const env = loadEnv();
+const mode = process.env["COMPARE_MODE"] ?? "list";
+await (mode === "compare" ? compare(env) : list(env));
+process.exit(0);

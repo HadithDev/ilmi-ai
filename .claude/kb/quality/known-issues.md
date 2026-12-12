@@ -98,8 +98,18 @@ column — so the misroute rate is unknown. It fails toward `evidence` on an err
 reply, which does not help with a confident wrong answer. The costly mistake is a religious
 question routed to `general`: the answer would be unsourced and, unlike an evidence answer, would
 pass through no citation validator, only prompt rules (`GENERAL_RULES`). Nothing logs the route
-against the question for review either, beyond `AskResponse.route`. Fix: add route labels to the
+against the question for review either, beyond `AskResponse.route`. The comparison workflow ([[runbooks]]) adds labels for 30 questions, not a gold set. Fix: add route labels to the
 gold set under B1 and report routing accuracy next to recall.
+
+### Open-model answer quality is unmeasured until the comparison runs
+[[adr-018-open-models-per-job]] makes the model per job configurable (`MODEL_ROUTE`, `MODEL_QUICK`,
+`MODEL_REFLECTION`, `MODEL_GENERATION`) with the aim of moving the writer to an open model. Nothing
+has been switched: every default is still Claude. The comparison workflow ([[runbooks]]) is a
+30-question run, which is small, read by hand, with route labels for those 30 only. It does not
+measure grounding on the real corpus at scale, Urdu and Arabic quality beyond a few questions,
+provider-to-provider variance for one model id, or whether prompt caching still applies. Until it
+has been run and read, do not change a default. Also unmeasured: how often the quotation check
+([[guardrails]]) rejects a legitimate quote in Urdu or Arabic text.
 
 ### The Muslim Tube subject namespace is enforced by the adapter, not the database
 `external_subject` is plain text. `mt:` is checked in `channels/muslimtube.ts` on the way in, and
