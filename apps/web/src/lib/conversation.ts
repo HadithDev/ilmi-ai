@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import type { AnswerMode, Citation, Language } from "@ilmi/contracts";
+import type { AnswerDepth, AnswerMode, AnswerRoute, Citation, Language } from "@ilmi/contracts";
 import { api, askStream, ApiError, type StoredMessage } from "./api";
 
 export interface Turn {
@@ -17,6 +17,9 @@ export interface Turn {
   citations: Citation[];
   traversal: Array<{ from: string; edge: string; to: string; status: string }>;
   sufficiency: string | null;
+  /** Which path the answer took. Unknown for turns restored from history,
+   *  which predate storing it. */
+  route?: AnswerRoute;
   /** True while tokens are still arriving, so the view can show a cursor. */
   streaming: boolean;
   error?: string;
@@ -36,7 +39,7 @@ export function useConversation() {
   }, []);
 
   const send = useCallback(
-    async (question: string, language: Language, mode: AnswerMode) => {
+    async (question: string, language: Language, mode: AnswerMode, depth: AnswerDepth = "concise") => {
       // One answer at a time. A second question mid-stream would interleave
       // deltas from two answers into the same turn.
       abort.current?.abort();
@@ -60,7 +63,7 @@ export function useConversation() {
 
       try {
         for await (const event of askStream(
-          { question, language, mode, ...(conversationId ? { conversationId } : {}) },
+          { question, language, mode, depth, ...(conversationId ? { conversationId } : {}) },
           controller.signal,
         )) {
           switch (event.type) {
@@ -87,6 +90,7 @@ export function useConversation() {
                 citations: event.response.citations,
                 traversal: event.response.traversal,
                 sufficiency: event.response.sufficiency,
+                route: event.response.route,
                 streaming: false,
               });
               setConversationId(event.response.conversationId);

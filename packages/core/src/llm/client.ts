@@ -8,7 +8,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { UpstreamError } from "../errors.ts";
-import { JOB_CONFIG, MODEL_CAPABILITIES, type Effort, type Job } from "./models.ts";
+import { JOB_CONFIG, MODEL_CAPABILITIES, capFor, type Effort, type Job } from "./models.ts";
 import type { TokenUsage } from "./usage.ts";
 
 export interface LlmRequest {
@@ -23,8 +23,14 @@ export interface LlmRequest {
    */
   system: string;
   messages: Anthropic.MessageParam[];
-  /** Overrides the job default. Ignored for models that reject the parameter. */
-  effort?: Effort;
+  /**
+   * Overrides the job default. Ignored for models that reject the parameter.
+   * `null` turns reasoning off for this request: a concise answer over five
+   * narrations gains little from thinking, and thinking is most of its wait.
+   */
+  effort?: Effort | null;
+  /** Lower than the job's cap, never higher. See `JOB_CONFIG.generation`. */
+  maxTokens?: number;
   /**
    * Force the response into a shape.
    *
@@ -71,7 +77,7 @@ export function createLlmClient(apiKey: string): LlmClient {
 
     const params: Anthropic.MessageCreateParams = {
       model: config.model,
-      max_tokens: config.maxTokens,
+      max_tokens: capFor(req),
       // `cache_control` on the system block marks the cacheable prefix. Verify
       // it is working via `usage.cache_read_input_tokens` — a silent miss just
       // costs money, it does not fail.
@@ -79,11 +85,11 @@ export function createLlmClient(apiKey: string): LlmClient {
       messages: req.messages,
     };
 
-    if (caps.adaptiveThinking) {
+    if (caps.adaptiveThinking && req.effort !== null) {
       params.thinking = { type: "adaptive" };
     }
 
-    const effort = req.effort ?? config.effort;
+    const effort = req.effort === null ? undefined : (req.effort ?? config.effort);
     if (caps.effort && effort) {
       params.output_config = { effort };
     }

@@ -63,9 +63,10 @@ const EnvSchema = z.object({
    * nothing.
    */
   /**
-   * Extra rounds of search after the first, each planned from what the
-   * previous ones found. 0 is single-shot — the behaviour everything measured
-   * so far was measured against.
+   * Extra rounds of search a DETAILED answer gets after its first, each
+   * planned from what the previous ones found. 0 means the default of one.
+   * Concise answers never take extra rounds. (Until adr-017 this switched
+   * multi-round search on for every answer, and 0 meant single-shot.)
    *
    * Capped low on purpose. An uncapped loop is how one question costs twenty
    * dollars, and the marginal round is worth progressively less: if two

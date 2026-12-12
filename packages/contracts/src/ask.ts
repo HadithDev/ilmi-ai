@@ -45,12 +45,46 @@ export const AnswerMode = z.enum([
 ]);
 export type AnswerMode = z.infer<typeof AnswerMode>;
 
+/**
+ * How long an answer should be.
+ *
+ * Separate from `mode`, which says what KIND of answer is wanted. A person who
+ * wants the references can want them in two lines or in a page. Depth sets the
+ * evidence budget, the search rounds and the output cap; see `agent.ts`.
+ */
+export const AnswerDepth = z.enum([
+  /** A direct answer in a few sentences, then the references. The default. */
+  "concise",
+  /** A short answer first, then sections: the evidence, what it turns on,
+   *  any difference of view. Reads more narrations and searches twice. */
+  "detailed",
+]);
+export type AnswerDepth = z.infer<typeof AnswerDepth>;
+
+/**
+ * Which path the agent took, decided per question by the router.
+ *
+ * Not every message is a request for evidence. "Thanks" and "what can you do?"
+ * used to be embedded, searched, judged and written by the largest model —
+ * see `.claude/kb/decisions/adr-017-route-before-retrieving.md`.
+ */
+export const AnswerRoute = z.enum([
+  /** Small talk or a question about Ilmi itself. No search. */
+  "chat",
+  /** Needs no religious evidence. No search, and labelled as unsourced. */
+  "general",
+  /** Needs evidence. Searched, judged, cited. */
+  "evidence",
+]);
+export type AnswerRoute = z.infer<typeof AnswerRoute>;
+
 export const AskRequest = z.object({
   question: z.string().min(1).max(4000),
   /** Language to answer in. Quoted hadith text always uses the verified
    *  translation; only the surrounding prose is generated in this language. */
   language: Language,
   mode: AnswerMode.default("explain"),
+  depth: AnswerDepth.default("concise"),
   /** Continues an existing thread. Absent starts a new one. */
   conversationId: z.string().uuid().optional(),
 });
@@ -255,6 +289,17 @@ export const AskResponse = z.object({
   answer: z.string(),
   language: Language,
   mode: AnswerMode,
+  /** Defaulted so answers stored before the router existed still parse. */
+  depth: AnswerDepth.default("concise"),
+  route: AnswerRoute.default("evidence"),
+  /**
+   * Whether this answer was built from retrieved sources.
+   *
+   * False for `chat` and `general`, and for an `evidence` answer that found
+   * nothing. Every channel renders this as the first thing a reader sees, so
+   * an unsourced answer can never be mistaken for a sourced one.
+   */
+  grounded: z.boolean().default(true),
   citations: z.array(Citation),
   traversal: z.array(TraversalStep),
   sufficiency: Sufficiency,

@@ -45,6 +45,13 @@ export type Job =
   /** Decides whether the gathered evidence answers the question. Cheap to
    *  run, expensive to get wrong: a false "sufficient" ends the loop early. */
   | "reflection"
+  /** Decides, before anything is searched, whether a message needs evidence
+   *  at all, and writes the search phrasings if it does. In front of every
+   *  answer, so it must be the fastest model there is. */
+  | "route"
+  /** A short reply that needs no evidence: small talk, questions about Ilmi.
+   *  Fast and cheap, because the person is waiting on a sentence or two. */
+  | "quick"
   /** The answer itself. Streamed, grounded, cited. */
   | "generation";
 
@@ -74,26 +81,37 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
     maxTokens: 1_000,
     stream: false,
   },
+  route: {
+    model: MODELS.HAIKU_4_5,
+    maxTokens: 400,
+    stream: false,
+  },
+  quick: {
+    model: MODELS.HAIKU_4_5,
+    maxTokens: 700,
+    stream: true,
+  },
+  /**
+   * The cap is a ceiling for the job; the agent passes a smaller one per
+   * depth (`DEPTH_BUDGET` in agent.ts).
+   *
+   * It was 16,000 for every answer. OpenRouter reserves credit for the whole
+   * cap before it starts, so on 2026-12-12 a greeting was refused with HTTP
+   * 402 ("you requested up to 16000 tokens, but can only afford 2523") while
+   * a 6,000 cap would have gone through. Reserving a research answer's budget
+   * for a one-line reply is what made the small question fail first.
+   */
   generation: {
     model: MODELS.OPUS_5,
-    maxTokens: 16_000,
-    effort: "high",
+    maxTokens: 6_000,
+    effort: "medium",
     stream: true,
   },
 };
 
-/**
- * Effort for a generation request, scaled by how much interpretation the
- * answer carries. Citing retrieved ahadith needs far less reasoning than
- * laying out religious context for a described situation.
- */
-export function effortForMode(mode: "cite" | "explain" | "context"): Effort {
-  switch (mode) {
-    case "cite":
-      return "low";
-    case "explain":
-      return "medium";
-    case "context":
-      return "high";
-  }
+/** A request's own output cap, clamped to its job's ceiling. */
+export function capFor(req: { job: Job; maxTokens?: number | undefined }): number {
+  const ceiling = JOB_CONFIG[req.job].maxTokens;
+  return req.maxTokens ? Math.min(req.maxTokens, ceiling) : ceiling;
 }
+

@@ -120,6 +120,9 @@ export const conversations = pgTable(
      */
     externalSubject: text("external_subject"),
     language: varchar("language", { length: 2 }).notNull(),
+    /** "concise" or "detailed", for channels that keep a per-conversation
+     *  preference (Telegram's /detailed). Null is the request default. */
+    depth: varchar("depth", { length: 16 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -22,15 +22,18 @@
  *   that has not answered, so a 30-second answer sent as the webhook response
  *   arrives twice. The webhook acknowledges at once and the answer is sent
  *   afterwards through the Bot API.
- * - **Telegram renders text, not cards**, so this file renders. Plain text
- *   only, no `parse_mode`: the answer quotes sacred text and model prose, and
- *   one stray `_` or `*` under Markdown parsing either corrupts it or makes
- *   Telegram reject the whole message.
+ * - **Telegram renders text, not cards**, so this file renders. Messages go
+ *   out as HTML, never Markdown: the answer quotes sacred text and model
+ *   prose, and under Markdown one stray `_` or `*` corrupts it or makes
+ *   Telegram reject the whole message. HTML has three special characters,
+ *   all escaped (`toTelegramHtml`), and the only tags are the `<b>` produced
+ *   from the agent's own small markup subset. A part Telegram still refuses
+ *   is resent as plain text rather than dropped.
  */
 
 import { Hono } from "hono";
 import { and, desc, eq } from "drizzle-orm";
-import { Language, type AskResponse, type Citation } from "@ilmi/contracts";
+import { AnswerDepth, Language, type AskResponse, type Citation } from "@ilmi/contracts";
 import type { CollectionHolding } from "@ilmi/core";
 import {
   ChannelCeilingError,
@@ -160,6 +163,7 @@ export type Command =
   | { kind: "usage" }
   | { kind: "sources" }
   | { kind: "lang"; language: Language | null }
+  | { kind: "depth"; depth: AnswerDepth; text: string }
   | { kind: "unknown"; name: string }
   | { kind: "question"; text: string };
 
@@ -191,6 +195,16 @@ export function parseCommand(text: string): Command {
       const parsed = Language.safeParse(rest[0]?.toLowerCase());
       return { kind: "lang", language: parsed.success ? parsed.data : null };
     }
+    // Alone, these set the length for the conversation. Followed by a
+    // question, they answer that one question at that length.
+    case "concise":
+    case "short":
+    case "brief":
+      return { kind: "depth", depth: "concise", text: rest.join(" ") };
+    case "detailed":
+    case "detail":
+    case "long":
+      return { kind: "depth", depth: "detailed", text: rest.join(" ") };
     default:
       return { kind: "unknown", name };
   }
@@ -243,30 +257,103 @@ export function describeCitation(citation: Citation): string {
 }
 
 /**
- * The whole answer as plain text.
+ * Where the answer came from, as its first line.
  *
- * Sources are numbered from 1 in citation order, which is the numbering the
- * agent's "[1]" markers use — so the marker in the prose and the line below
- * point at the same thing.
+ * Always present on an answer that could be mistaken for a sourced one, so a
+ * reader never has to infer from the absence of references that nothing was
+ * cited. Small talk gets none: "Wa alaikum assalam" needs no provenance.
  */
+export function answerLabel(response: AskResponse): string | null {
+  const { route, grounded } = provenance(response);
+  if (route === "chat") return null;
+  if (route === "general") return "General answer, not from Ilmi's verified sources";
+  if (!grounded) return "No verified source found";
+  const n = response.citations.length;
+  const hadithOnly = response.citations.every((c) => c.kind === "hadith");
+  // "hadith" is its own plural in English usage here.
+  const noun = hadithOnly ? "verified hadith" : n === 1 ? "verified source" : "verified sources";
+  return `Answered from ${n} ${noun}`;
+}
+
+/**
+ * The whole answer, in the agent's markup subset (`**bold**`, `## `, `- `).
+ *
+ * `send` turns that into Telegram HTML. Kept as text here so it can be tested
+ * and split without caring about tags.
+ *
+ * References are numbered from 1 in citation order, which is the numbering
+ * the agent's "[1]" markers use — so the marker in the prose and the line
+ * below point at the same thing. They are built from the citations, never
+ * from anything the model wrote, so they can only name what was retrieved.
+ */
+/**
+ * Route and grounding, read defensively: a response built before the router
+ * existed has neither, and is an evidence answer grounded in its citations.
+ */
+function provenance(response: AskResponse) {
+  return {
+    route: response.route ?? "evidence",
+    grounded: response.grounded ?? response.citations.length > 0,
+  };
+}
+
 export function renderAnswer(response: AskResponse): string {
-  const lines = [response.answer.trim()];
+  const { route, grounded } = provenance(response);
+  const lines: string[] = [];
+  const label = answerLabel(response);
+  if (label) lines.push(`**${label}**`, "");
+  lines.push(response.answer.trim());
 
   if (response.citations.length > 0) {
-    lines.push("", "Sources");
+    lines.push("", "**References**");
     response.citations.forEach((citation, index) => {
       lines.push(`[${index + 1}] ${describeCitation(citation)}`);
     });
   }
 
-  if (response.sufficiency !== "sufficient") {
+  if (route === "evidence" && grounded && response.sufficiency === "partial") {
     lines.push("", "Note: the verified sources Ilmi holds only partly cover this question.");
   }
 
-  // Never omitted. This is a product rule, not formatting.
-  lines.push("", "This is religious context, not a fatwa. For a binding ruling, consult a qualified scholar.");
+  // Never omitted on anything that could carry religious content. Small talk
+  // is the one exception: a disclaimer under "you're welcome" teaches people
+  // to stop reading it.
+  if (route !== "chat") {
+    lines.push("", "This is religious context, not a fatwa. For a binding ruling, consult a qualified scholar.");
+  }
 
   return lines.join("\n");
+}
+
+/**
+ * The agent's markup subset as Telegram HTML.
+ *
+ * Escape first, then add tags, so nothing the model or a source wrote can
+ * become markup. Only `<b>` is produced: headings and bold both become bold,
+ * since Telegram has no heading, and list dashes become bullets.
+ */
+export function toTelegramHtml(text: string): string {
+  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return escaped
+    .split("\n")
+    .map((line) => {
+      const heading = /^#{1,6}\s+(.+)$/.exec(line);
+      if (heading) return `<b>${heading[1]!.replace(/\*\*/g, "")}</b>`;
+      const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
+      const body = bullet ? `• ${bullet[1]}` : line;
+      // Paired only within a line. An unpaired `**` stays as text rather than
+      // opening a tag that never closes, which Telegram would refuse.
+      return body.replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>");
+    })
+    .join("\n");
+}
+
+/** Plain text for the fallback: markup removed, nothing escaped. */
+export function toPlainText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^#{1,6}\s+/, "").replace(/^\s*[-*]\s+/, "• ").replace(/\*\*/g, ""))
+    .join("\n");
 }
 
 /**
@@ -338,10 +425,12 @@ const HELP = [
   "Commands",
   "/new  start a fresh conversation",
   "/lang en|ur|ar  answer in English, Urdu or Arabic",
+  "/concise  short answers (the default)",
+  "/detailed  longer answers that read more hadith. Put a question after it to get just that one in detail.",
   "/sources  exactly which books and how many hadith I answer from",
   "/usage  how much of today's allowance is left",
   "",
-  "Each question is answered on its own, so include the context you need in it.",
+  "I remember the last few messages, so you can ask follow-ups. /new clears that.",
   "This is religious context, not a fatwa.",
 ].join("\n");
 
@@ -367,11 +456,26 @@ async function callTelegram(token: string, method: string, body: Record<string, 
   }
 }
 
+/**
+ * Room left for escaping when splitting. Text is split BEFORE it becomes HTML,
+ * so a split can never land inside a tag; `&` grows to five characters, so the
+ * plain part needs headroom to stay under Telegram's limit once escaped.
+ */
+const SPLIT_AT = 3_500;
+
 async function send(token: string, chatId: number, text: string): Promise<void> {
-  for (const part of splitMessage(text)) {
+  for (const part of splitMessage(text, SPLIT_AT)) {
     // Sequential, not parallel: Telegram does not guarantee order between
     // concurrent sends, and a source list arriving above its answer is wrong.
-    await callTelegram(token, "sendMessage", { chat_id: chatId, text: part });
+    const html = toTelegramHtml(part);
+    try {
+      if (html.length > TELEGRAM_MAX_MESSAGE) throw new Error("too long once escaped");
+      await callTelegram(token, "sendMessage", { chat_id: chatId, text: html, parse_mode: "HTML" });
+    } catch {
+      // A refused part is resent plain rather than lost: an answer missing its
+      // middle paragraph, or its references, is worse than one without bold.
+      await callTelegram(token, "sendMessage", { chat_id: chatId, text: toPlainText(part).slice(0, TELEGRAM_MAX_MESSAGE) });
+    }
   }
 }
 
@@ -388,9 +492,13 @@ async function send(token: string, chatId: number, text: string): Promise<void> 
 async function currentConversation(
   db: Database,
   owner: ConversationOwner,
-): Promise<{ id: string; language: string } | undefined> {
+): Promise<{ id: string; language: string; depth: string | null } | undefined> {
   const [row] = await db
-    .select({ id: schema.conversations.id, language: schema.conversations.language })
+    .select({
+      id: schema.conversations.id,
+      language: schema.conversations.language,
+      depth: schema.conversations.depth,
+    })
     .from(schema.conversations)
     .where(and(ownedBy(owner), eq(schema.conversations.channel, CHANNEL)))
     .orderBy(desc(schema.conversations.updatedAt))
@@ -404,13 +512,71 @@ async function currentConversation(
  * This is also where a `/lang` choice is remembered: the conversation's
  * language column outlives a restart, which an in-memory preference would not.
  */
-async function openConversation(db: Database, owner: ConversationOwner, language: Language): Promise<void> {
-  await db.insert(schema.conversations).values({ channel: CHANNEL, language, ...ownerColumns(owner) });
+async function openConversation(
+  db: Database,
+  owner: ConversationOwner,
+  language: Language,
+  depth: AnswerDepth | null = null,
+): Promise<void> {
+  await db.insert(schema.conversations).values({ channel: CHANNEL, language, depth, ...ownerColumns(owner) });
+}
+
+/** The conversation's remembered depth, or the default. */
+function depthOf(current: { depth: string | null } | undefined): AnswerDepth {
+  const parsed = AnswerDepth.safeParse(current?.depth);
+  return parsed.success ? parsed.data : "concise";
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Handling one update
  * ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Answer one question and send it.
+ *
+ * `depth` is a one-off override from "/detailed <question>"; otherwise the
+ * conversation's remembered depth applies.
+ */
+async function answerQuestion(
+  container: Container,
+  owner: ConversationOwner,
+  chatId: number,
+  message: NonNullable<TelegramUpdate["message"]>,
+  text: string,
+  depth: AnswerDepth | null,
+): Promise<void> {
+  const { agent, db, env } = container;
+  const token = env.TELEGRAM_BOT_TOKEN!;
+  if (text.length > 4000) {
+    return await send(token, chatId, "That is too long for one question. Please keep it under 4,000 characters.");
+  }
+  await assertWithinDailyTokens(db, owner, env.TELEGRAM_DAILY_TOKENS);
+  await assertChannelWithinCeiling(db, CHANNEL, env.TELEGRAM_CHANNEL_DAILY_TOKENS);
+
+  // Telegram clears "typing…" after five seconds, so it is refreshed while
+  // the answer is being written rather than going quiet halfway through.
+  const typing = () => callTelegram(token, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {});
+  void typing();
+  const timer = setInterval(typing, 4_500);
+
+  try {
+    const current = await currentConversation(db, owner);
+    const stored = Language.safeParse(current?.language);
+    const request = {
+      question: text,
+      language: stored.success ? stored.data : languageFrom(message.from?.language_code),
+      mode: "explain" as const,
+      depth: depth ?? depthOf(current),
+      conversationId: current?.id,
+    };
+    const conversationId = await resolveConversation(db, owner, request, CHANNEL);
+    const response = await agent.answer(request, conversationId);
+    await persist(db, conversationId, request.question, response);
+    await send(token, chatId, renderAnswer(response));
+  } finally {
+    clearInterval(timer);
+  }
+}
 
 /**
  * Do whatever this update asks, and reply.
@@ -470,41 +636,49 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
       case "new": {
         const current = await currentConversation(db, owner);
         const language = Language.safeParse(current?.language);
-        await openConversation(db, owner, language.success ? language.data : languageFrom(message.from?.language_code));
+        await openConversation(
+          db,
+          owner,
+          language.success ? language.data : languageFrom(message.from?.language_code),
+          current?.depth ? depthOf(current) : null,
+        );
         return await send(token, chatId, "Started a new conversation. Ask away.");
       }
 
       case "lang": {
         if (!command.language) return await send(token, chatId, "Use /lang en, /lang ur or /lang ar.");
-        await openConversation(db, owner, command.language);
+        const current = await currentConversation(db, owner);
+        await openConversation(db, owner, command.language, current?.depth ? depthOf(current) : null);
         const names: Record<Language, string> = { en: "English", ur: "Urdu", ar: "Arabic" };
         return await send(token, chatId, `I'll answer in ${names[command.language]} from now on.`);
       }
 
-      case "question": {
-        if (command.text.length > 4000) {
-          return await send(token, chatId, "That is too long for one question. Please keep it under 4,000 characters.");
+      case "depth": {
+        if (!command.text) {
+          // Remembered on the conversation, like the language: it outlives a
+          // restart and a deploy, which an in-memory preference would not.
+          const current = await currentConversation(db, owner);
+          if (current) {
+            await db
+              .update(schema.conversations)
+              .set({ depth: command.depth })
+              .where(and(eq(schema.conversations.id, current.id), ownedBy(owner)));
+          } else {
+            await openConversation(db, owner, languageFrom(message.from?.language_code), command.depth);
+          }
+          return await send(
+            token,
+            chatId,
+            command.depth === "detailed"
+              ? "I'll give detailed answers from now on. /concise switches back."
+              : "I'll keep answers short from now on. /detailed for longer ones.",
+          );
         }
-        await assertWithinDailyTokens(db, owner, env.TELEGRAM_DAILY_TOKENS);
-        await assertChannelWithinCeiling(db, CHANNEL, env.TELEGRAM_CHANNEL_DAILY_TOKENS);
-
-        // Telegram clears "typing…" after five seconds or on the next message,
-        // so one call covers the wait well enough without a refresh timer.
-        await callTelegram(token, "sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => {});
-
-        const current = await currentConversation(db, owner);
-        const stored = Language.safeParse(current?.language);
-        const request = {
-          question: command.text,
-          language: stored.success ? stored.data : languageFrom(message.from?.language_code),
-          mode: "explain" as const,
-          conversationId: current?.id,
-        };
-        const conversationId = await resolveConversation(db, owner, request, CHANNEL);
-        const response = await agent.answer(request, conversationId);
-        await persist(db, conversationId, request.question, response);
-        return await send(token, chatId, renderAnswer(response));
+        return await answerQuestion(container, owner, chatId, message, command.text, command.depth);
       }
+
+      case "question":
+        return await answerQuestion(container, owner, chatId, message, command.text, null);
     }
   } catch (error) {
     if (error instanceof DailyLimitError || error instanceof ChannelCeilingError) {
@@ -519,7 +693,13 @@ async function handle(container: Container, update: TelegramUpdate): Promise<voi
         error: error instanceof Error ? error.message : String(error),
       }),
     );
-    await send(token, chatId, "Sorry, something went wrong answering that. Please try again.").catch(() => {});
+    // A provider refusing for credit is not something retrying fixes, and
+    // "try again" sends people round a loop. Said plainly instead.
+    const detail = error instanceof Error ? error.message : "";
+    const reply = /HTTP 402|credits/i.test(detail)
+      ? "Ilmi can't answer right now because its model account needs topping up. The team has been alerted; please try again later."
+      : "Sorry, something went wrong answering that. Please try again.";
+    await send(token, chatId, reply).catch(() => {});
   }
 }
 

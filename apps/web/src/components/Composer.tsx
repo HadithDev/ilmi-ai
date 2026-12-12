@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Square } from "lucide-react";
 import { cn } from "@ilmi/ui";
-import type { AnswerMode, Language } from "@ilmi/contracts";
+import type { AnswerDepth, AnswerMode, Language } from "@ilmi/contracts";
+
+const DEPTHS: Array<{ id: AnswerDepth; label: string; hint: string }> = [
+  { id: "concise", label: "Concise", hint: "A direct answer in a few sentences" },
+  { id: "detailed", label: "Detailed", hint: "Reads more narrations and lays out the evidence in sections" },
+];
 
 const MODES: Array<{ id: AnswerMode; label: string; hint: string }> = [
   { id: "cite", label: "Cite", hint: "The ahadith and their references" },
@@ -84,13 +89,14 @@ export function Composer({
   onOpenSources,
 }: {
   busy: boolean;
-  onSend: (question: string, language: Language, mode: AnswerMode) => void;
+  onSend: (question: string, language: Language, mode: AnswerMode, depth: AnswerDepth) => void;
   onStop: () => void;
   holdings: { hadith: number; collections: number } | null;
   onOpenSources: () => void;
 }) {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<AnswerMode>("explain");
+  const [depth, setDepth] = useState<AnswerDepth>("concise");
   const [language, setLanguage] = useState<Language>("en");
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -114,7 +120,7 @@ export function Composer({
 
   function submit() {
     if (!canSend) return;
-    onSend(value.trim(), language, mode);
+    onSend(value.trim(), language, mode, depth);
     setValue("");
   }
 
@@ -169,6 +175,19 @@ export function Composer({
                   key={option.id}
                   selected={mode === option.id}
                   onClick={() => setMode(option.id)}
+                  title={option.hint}
+                >
+                  {option.label}
+                </Choice>
+              ))}
+
+              <span aria-hidden className="mx-1 h-3 w-px bg-line sm:mx-1.5" />
+
+              {DEPTHS.map((option) => (
+                <Choice
+                  key={option.id}
+                  selected={depth === option.id}
+                  onClick={() => setDepth(option.id)}
                   title={option.hint}
                 >
                   {option.label}

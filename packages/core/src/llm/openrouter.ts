@@ -19,7 +19,7 @@
  */
 
 import { UpstreamError } from "../errors.ts";
-import { JOB_CONFIG, MODELS, type Effort, type Job, type ModelId } from "./models.ts";
+import { JOB_CONFIG, MODELS, capFor, type Effort, type Job, type ModelId } from "./models.ts";
 import type { LlmClient, LlmRequest } from "./client.ts";
 
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
@@ -93,11 +93,11 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
    */
   function body(req: LlmRequest, stream: boolean) {
     const config_ = JOB_CONFIG[req.job];
-    const effort: Effort | undefined = req.effort ?? config_.effort;
+    const effort: Effort | undefined = req.effort === null ? undefined : (req.effort ?? config_.effort);
 
     return {
       model: modelFor(req.job),
-      max_tokens: config_.maxTokens,
+      max_tokens: capFor(req),
       stream,
       // Without this the streamed response carries no usage at all and a
       // streamed answer would cost a user nothing against their allowance,

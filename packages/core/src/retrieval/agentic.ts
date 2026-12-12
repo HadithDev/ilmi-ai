@@ -31,6 +31,7 @@ import type { Language } from "@ilmi/contracts";
 import type { Database } from "../db/client.ts";
 import { hydrate, kitabSiblings, sharedNarrator } from "../corpus/queries.ts";
 import type { LlmClient } from "../llm/client.ts";
+import type { TokenUsage } from "../llm/usage.ts";
 import type {
   RetrievalQuery,
   RetrievalResult,
@@ -53,23 +54,50 @@ const DEFAULT_MAX_ROUNDS = 2;
 const DEFAULT_TRAVERSAL_LIMIT = 6;
 
 export function createAgenticRetriever(deps: AgenticRetrieverDeps): Retriever {
+  const expander = createEvidenceExpander(deps);
+
+  return {
+    async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
+      // Round one is always the question as asked. Rewriting it before trying
+      // it would mean never learning what it retrieves on its own, and the
+      // measured scores this system is tuned against were all taken that way.
+      const result = await deps.base.retrieve(query);
+      return expander.expand(query, result.hadiths, [query.question]);
+    },
+  };
+}
+
+/**
+ * Look again from evidence already in hand: gap-driven search rounds, then
+ * one hop of traversal.
+ *
+ * Split out of the retriever so the agent can run it after its own first
+ * round — the agent searches several phrasings at once and then wants exactly
+ * this, without searching the raw question a second time. Only the agent's
+ * detailed depth uses it; a concise answer stops after the first round.
+ */
+export interface EvidenceExpander {
+  expand(
+    query: RetrievalQuery,
+    seeds: readonly RetrievedHadith[],
+    alreadyTried: readonly string[],
+    onUsage?: (usage: TokenUsage) => void,
+  ): Promise<RetrievalResult>;
+}
+
+export function createEvidenceExpander(deps: AgenticRetrieverDeps): EvidenceExpander {
   const maxRounds = deps.maxRounds ?? DEFAULT_MAX_ROUNDS;
   const traversalLimit = deps.traversalLimit ?? DEFAULT_TRAVERSAL_LIMIT;
 
   return {
-    async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
+    async expand(query, seeds, alreadyTried, onUsage) {
       const found = new Map<string, RetrievedHadith>();
       const steps: RetrievalResult["steps"] = [];
-      const queriesTried: string[] = [query.question];
-
-      // Round one is always the question as asked. Rewriting it before trying
-      // it would mean never learning what it retrieves on its own, and the
-      // measured scores this system is tuned against were all taken that way.
-      let result = await deps.base.retrieve(query);
-      for (const h of result.hadiths) found.set(h.hadithId, h);
+      const queriesTried: string[] = [...alreadyTried];
+      for (const h of seeds) found.set(h.hadithId, h);
 
       for (let round = 0; round < maxRounds; round += 1) {
-        const gap = await nextQuery(deps.llm, query.question, [...found.values()], queriesTried);
+        const gap = await nextQuery(deps.llm, query.question, [...found.values()], queriesTried, onUsage);
         // `null` means the model judged the evidence adequate. Trusting it to
         // stop is what keeps the common case to one search; the cap is for
         // when it will not.
@@ -105,7 +133,8 @@ export function createAgenticRetriever(deps: AgenticRetrieverDeps): Retriever {
       // Search order first, traversal appended. A traversed narration was
       // never scored against the question — it arrived because the corpus
       // says it belongs with something that was — so ranking it among scored
-      // results would be inventing a score it does not have.
+      // results would be inventing a score it does not have. The sort is
+      // stable, so seeds keep the order the caller gave them.
       const ordered = [...found.values()].sort((a, b) => b.score - a.score);
 
       return { hadiths: ordered.slice(0, query.limit), steps };
@@ -142,6 +171,7 @@ async function nextQuery(
   question: string,
   found: readonly RetrievedHadith[],
   alreadyTried: readonly string[],
+  onUsage?: (usage: TokenUsage) => void,
 ): Promise<string | null> {
   try {
     const rendered = found.length
@@ -162,6 +192,7 @@ async function nextQuery(
             `Narrations so far:\n${rendered}`,
         },
       ],
+      ...(onUsage ? { onUsage } : {}),
     });
 
     const text = reply.trim();

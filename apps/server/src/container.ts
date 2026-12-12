@@ -15,7 +15,9 @@ import {
   createFixtureAgent,
   createModelClient,
   createOpenRouterEmbeddings,
-  createAgenticRetriever,
+  createEvidenceExpander,
+  librarySummary,
+  recentTurns,
   createReranker,
   createRetriever,
   createVectorStore,
@@ -89,23 +91,31 @@ export function createContainer(env: Env): Container {
     },
   });
 
-  // One search becomes several, plus expansion along what the corpus itself
-  // connects. Off by default: it multiplies model calls per question, and the
-  // single-shot behaviour is what every measurement so far was taken against.
-  const retriever = env.RETRIEVAL_ROUNDS > 0
-    ? createAgenticRetriever({
-        base: baseRetriever,
-        db,
-        llm,
-        maxRounds: env.RETRIEVAL_ROUNDS,
-        traversalLimit: env.TRAVERSAL_LIMIT,
-      })
-    : baseRetriever;
+  // Detailed answers look again after their first round: a gap-driven search
+  // and one hop along what the corpus itself connects. Concise answers stop
+  // after the router's phrasings. RETRIEVAL_ROUNDS used to switch this on for
+  // every answer; it now sets how many extra rounds a detailed answer gets,
+  // and 0 means the default of one.
+  const expander = createEvidenceExpander({
+    base: baseRetriever,
+    db,
+    llm,
+    maxRounds: env.RETRIEVAL_ROUNDS > 0 ? env.RETRIEVAL_ROUNDS : 1,
+    traversalLimit: env.TRAVERSAL_LIMIT,
+  });
 
   // The real agent now. The fixture remains selectable because it is useful
   // for interface work with no model spend and no corpus — but it is no longer
   // the only thing that answers, and it is refused in production.
-  const agent = env.ILMI_FIXTURE_AGENT ? createFixtureAgent() : createAgent({ llm, retriever });
+  const agent = env.ILMI_FIXTURE_AGENT
+    ? createFixtureAgent()
+    : createAgent({
+        llm,
+        retriever: baseRetriever,
+        expander,
+        history: (conversationId) => recentTurns(db, conversationId),
+        library: describeLibrary(db),
+      });
 
   return {
     env,
@@ -116,5 +126,28 @@ export function createContainer(env: Env): Container {
     async shutdown() {
       await Promise.allSettled([closeDb()]);
     },
+  };
+}
+
+/**
+ * One sentence on what Ilmi holds, for "what can you help me with?".
+ *
+ * Cached for ten minutes: it is a grouped count over the corpus, and small
+ * talk should not pay for it on every message. Counts change a book at a time,
+ * so ten minutes stale is still true in every way a reader would notice.
+ */
+function describeLibrary(db: Database): () => Promise<string> {
+  let cached: { text: string; at: number } | null = null;
+  return async () => {
+    if (cached && Date.now() - cached.at < 10 * 60_000) return cached.text;
+    const books = await librarySummary(db);
+    const total = books.reduce((n, b) => n + b.hadithCount, 0);
+    const text = books.length
+      ? `${books.length} verified hadith collections (${books.map((b) => b.name).join(", ")}), ` +
+        `${total.toLocaleString("en")} hadith in Arabic, English and Urdu. ` +
+        "Qur'an and tafsir are held but not searched yet, so answers cite hadith."
+      : "No hadith yet.";
+    cached = { text, at: Date.now() };
+    return text;
   };
 }
