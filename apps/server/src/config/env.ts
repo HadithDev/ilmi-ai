@@ -134,6 +134,47 @@ const EnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
 
   /**
+   * The `secret_token` given to Telegram's `setWebhook`, echoed back on every
+   * webhook call. Absent means the webhook answers 401 to everything.
+   *
+   * Separate from the bot token because Telegram only accepts
+   * `[A-Za-z0-9_-]{1,256}` here and the bot token contains a colon — so the
+   * bot token cannot be used, and this is validated at boot rather than
+   * discovered when `setWebhook` refuses it.
+   */
+  TELEGRAM_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,256}$/, "Telegram accepts only A-Z, a-z, 0-9, _ and -")
+    .optional(),
+
+  /**
+   * Who the Telegram bot answers: `public` (anyone, in a private chat) or
+   * `allowlist` (only `TELEGRAM_ALLOWED_USERS`). Defaults to `allowlist`, so a
+   * new environment with a token but no decision does not open a paid
+   * endpoint to everyone; exact strings only, anything else fails boot.
+   */
+  TELEGRAM_ACCESS: z.enum(["allowlist", "public"]).default("allowlist"),
+
+  /**
+   * Telegram user ids allowed to ask when `TELEGRAM_ACCESS=allowlist`,
+   * comma-separated. Empty means nobody. Ignored when public.
+   */
+  TELEGRAM_ALLOWED_USERS: z.string().optional(),
+
+  /**
+   * Tokens the whole Telegram channel may spend per UTC day, across every user.
+   *
+   * The per-user allowance does not bound a public bot: a new Telegram account
+   * takes a minute and arrives with a fresh allowance. This bounds the bill.
+   * 3,000,000 is about fifty users' full allowance; an opening position, not a
+   * tuned number.
+   */
+  TELEGRAM_CHANNEL_DAILY_TOKENS: z.coerce.number().int().positive().default(3_000_000),
+
+  /** Daily token allowance per Telegram user. Same ledger and reasoning as Muslim Tube's. */
+  TELEGRAM_DAILY_TOKENS: z.coerce.number().int().positive().default(60_000),
+
+  /**
    * Shared secret Muslim Tube presents on every server-to-server call.
    *
    * Optional, and absent means the channel is off: `/channels/muslimtube/*`

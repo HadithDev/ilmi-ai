@@ -164,8 +164,9 @@ Requiring it cost `ilmi-server` and `ilmi-ingest` their first boot — ECS repor
 json key ANTHROPIC_API_KEY* and placed no task. It is optional in config and absent from both task
 definitions. Adding it back to the secret is harmless; requiring it is not.
 
-`TELEGRAM_BOT_TOKEN` is **not** in this list and is no longer declared in
-`infra/ecs/ilmi-server.json`.
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` were added to the secret on 2026-12-12 (by the
+operator; not verified from here) and are declared in `infra/ecs/ilmi-server.json` again, for the
+Telegram channel. Declare them only where the secret holds them — the trap below.
 
 ### The trap that is worth stating plainly
 
