@@ -22,6 +22,7 @@ advocacy, not a decision record.
 | [[adr-010-book-scoped-enrichment]] | Enrichment is book-scoped, triggered by `book.sync_completed` | Freshness for a trickle · producer simplicity · statelessness | accepted · **not built** (A5) |
 | **Vectors leave the graph for pgvector** | Neo4j's 1 GB page cache breaks at ONE collection: Bukhari alone is ~208k vectors. Split behind a port; graph keeps what a citation is made of | A dedicated store would scale two orders further; vectors and narrations can now disagree | [[adr-011-vector-store-split]] |
 | **Retire Neo4j entirely** | One index must serve hadith AND books, or cross-corpus ranking cannot be fused honestly. What was left in the graph — narrations, the version ledger, the work queue — is relational | Multi-hop isnad analysis; the Verse and Tafsir corpora have no projection at all | [[adr-012-retire-the-graph]] |
+| **Channels own their users; Ilmi stores an opaque subject** | Mirroring Muslim Tube's accounts makes Ilmi hold a directory it has no reason to hold; federation costs key distribution to defend against a threat the service credential does not change | Knowing who asked; cross-channel identity; a namespace enforced by anything but the adapter | [[adr-013-external-channel-subjects]] |
 
 ## Open questions, not yet decided
 
