@@ -5,17 +5,18 @@ updated: 2026-12-12
 
 # Retrieval
 
-> **Status: the agent loop below is built; the retrieval beneath it is partial.** The loop (router,
-> query rewriting, history, depth budgets) lives in `packages/core/src/agent/`. The design in "The
-> shape" is the target; what runs today is "The agent loop". None of it is measured against a gold
-> set yet (B1 in [[roadmap]]).
+> **Status: the agent loop and the retriever are both built and deployed; none of it is measured.**
+> The loop (router, query rewriting, history, depth budgets, quotation check) lives in
+> `packages/core/src/agent/`; the retriever in `packages/core/src/retrieval/`. "The retriever, as
+> built" is what runs; "The shape" further down is the longer-term target and still includes parts
+> that are **not built**. No gold-set score exists (B1 in [[roadmap]]).
 
 ## The agent loop
 
 Why it is shaped this way: [[adr-017-route-before-retrieving]].
 
 ```
-message + last 6 turns
+message + last 6 turns loaded (router and writer each read the last 4, clipped)
   ├─ router (Haiku, job `route`)  → route, standalone question, up to 3 phrasings, depth
   └─ raw question searched speculatively, in parallel (used only if route = evidence)
 
@@ -51,6 +52,34 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
 - Traversal in the detailed path is built on the narrations table, not a graph ([[adr-012-retire-the-graph]]).
   Qur'an and tafsir are still not searched ([[known-issues]]).
 
+## The retriever, as built
+
+`createRetriever` in `retrieval/retriever.ts`. One call per phrasing the agent searches:
+
+1. **Embed once** (`bge-m3`, 1024-dim) and reuse the vector for all four kinds.
+2. **Search four Qdrant collections in parallel**, one per kind (`question`, `scenario`, `matn`,
+   `summary`), 20 candidates each. Separate collections, not a filter, because a filtered search
+   measured 24% recall (see the silent-failure traps in `CLAUDE.md`; [[adr-012-retire-the-graph]] records the one-collection-per-kind decision).
+3. **Fuse with reciprocal-rank fusion**, K = 60, weighted per kind: `question` 1.0, `scenario` 0.9,
+   `matn` 0.7, `summary` 0.5 (`retrieval/fuse.ts`). These weights are an **informed guess, not
+   tuned** — the gold set should settle them.
+4. **Gate on the vector payload**, before anything is hydrated or reranked: grade in
+   `RETRIEVAL_GRADE_FILTER`, path tier `sovereign`, rung citable. Top 20 survivors go on.
+   `gradeAssessed` is deliberately **not** gated (almost the whole corpus would vanish); it travels
+   on the citation instead.
+5. **Hydrate from Postgres** in one query. A vector whose narration is absent, or has no text in
+   any language, is dropped.
+6. **Rerank.** The code default is `RERANK_PROVIDER=none`, but the server task template
+   (`infra/ecs/ilmi-server.json`) sets `openrouter`, so production reranks with
+   `cohere/rerank-5-fast` (`RERANK_MODEL` overrides). Deploys copy the live task definition, so it,
+   not the template, is authoritative. A failed rerank keeps the
+   fused order; unscored candidates stay behind scored ones. Urdu reranking is unvalidated.
+7. **Take the top `limit`** (5 concise, 10 detailed).
+
+Not built in the retriever: **no traversal** (it returns no steps itself; the detailed path adds
+kitab and narrator hops through the expander), and **no Qur'an or tafsir** vectors. Qdrant held
+**600,818 points** across the four collections at 2026-12-12.
+
 ## Models per step
 
 Why: [[adr-018-open-models-per-job]]. Each job has a Claude default and an optional OpenRouter
@@ -72,12 +101,20 @@ open models waits for the side-by-side comparison ([[runbooks]]).
 - Open-model answers get the quotation check ([[guardrails]]). It runs on every evidence answer, not
   only overridden ones.
 - Open-model quality, in particular for Urdu and Arabic, is **not measured** ([[known-issues]]).
+- **Comparing models** is a manual workflow, `.github/workflows/compare-models.yml` running
+  `apps/server/src/ops/compare-models.ts`, started by `workflow_dispatch` or by a merge to `main`
+  that changes `.github/compare-request.json`. How to run it: [[runbooks]].
 
 Retrieval determines answer quality. Generation cannot recover from evidence that was never
 retrieved, which is why the eval harness measures **this interface directly** rather than going
 through HTTP.
 
 ## The shape
+
+> Target design, kept for direction. It differs from what runs: `query_transform` is not built (the
+> router's phrasings stand in), full-text search is not part of the retriever, the reflection loop
+> is the judge plus at most one extra round for concise answers and the expander's rounds for
+> detailed ones, and the "traverse" step exists only in the detailed path.
 
 Search finds an entry point into the graph; traversal gathers what connects to it. Neither alone
 is enough — a user's phrasing often shares no vocabulary with the text that resolves their

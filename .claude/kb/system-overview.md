@@ -1,6 +1,6 @@
 ---
 title: System overview — read this first
-updated: 2026-11-18
+updated: 2026-12-12
 ---
 
 # System overview
@@ -26,7 +26,7 @@ the same evidence** — never by keeping two versions of the truth.
 
 | # | Corpus | Source | State |
 |---|---|---|---|
-| 1 | **Hadith** | Hadith Translation system | 12,367 narrations ingested · current focus |
+| 1 | **Hadith** | Hadith Translation system | 6 books · 33,334 hadith · 97,282 translations · 22,127 enriched (measured 2026-12-12) · current focus |
 | 2 | **Qur'an** | Hadith Translation system | 6,236 verses, complete, with en + ur |
 | 3 | **Tafsir** | Hadith Translation system | 93,153 sections · 15 editions · unreviewed |
 | 4 | **Books** | not yet sourced | thousands, eventually. **Not started.** |
@@ -40,19 +40,19 @@ the same evidence** — never by keeping two versions of the truth.
 Hadith Translation (the source)
    │  operator picks ONE book, per-book sync run
    ▼
-PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► Qdrant
-   │                                         │            graph + vectors
-   │ book.sync_completed                     │
-   └──────────────────────────► reconcile ───┤
-                                apps/enrich ─┘
-                                questions · scenarios · summaries → embed
+PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► Postgres (narrations)
+                                                             │
+                                          apps/enrich ◄──────┤  questions · scenarios · summaries
+                                               │                (derived, stored on the narration)
+                                               ▼
+                                     embed once per text ──► Qdrant (4 collections, one per kind)
 
-                     apps/server ──► retrieval ──► the agent ──► answer
-                          ▲                                        │
-                     web · website · (telegram, mobile later)  ◄───┘
+apps/server ──► router ──► retrieval (Qdrant → gate → Postgres hydrate → rerank) ──► writer ──► answer
+     ▲                                                                                    │
+  web · telegram · muslimtube channels  ◄─────────────────────────────────────────────────┘
 
-Postgres: accounts · conversations · feedback   ← the irreplaceable half
-Qdrant:    the corpus                            ← derived, disposable, replayable
+Postgres: narrations, enrichment output, accounts, conversations, feedback  ← the source of truth here
+Qdrant:   vectors only                                                      ← derived, rebuildable from Postgres
 ```
 
 ## The four rules
@@ -85,8 +85,9 @@ Stated in full in `CLAUDE.md`; repeated here because everything else follows fro
 
 ## Honest status
 
-The corpus, the corpus, the ingestion path and the epistemic model are **built and exercised against
-production data**. Everything that turns the corpus into an answer — embeddings, enrichment,
-retrieval, the agent — is **specified and unbuilt**. `POST /v1/ask` returns 501.
-
-Nothing is deployed to AWS. See [[known-issues]].
+As of 2026-12-12 the whole path runs and is deployed: ingest, enrichment, retrieval and the agent
+loop (router, depth budgets, quotation check) answer through `POST /v1/ask`, Telegram and the Muslim
+Tube channel. **Hadith only** — Qur'an and tafsir are held in the source but not searched. The
+retrieval loop is **unmeasured**: the gold set is placeholders ([[evaluation]]), so no recall number
+exists and the router has never been scored. The live Qdrant store has **no backup**. See
+[[known-issues]] and [[roadmap]].
