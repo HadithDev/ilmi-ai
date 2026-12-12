@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-11-15
+updated: 2026-12-12
 ---
 
 # Ilmi AI — knowledge base
@@ -36,6 +36,7 @@ does not serve the current phase does not go in.
 | [[retrieval]] | How a question finds its evidence |
 | [[library]] | What the corpus holds, and the page that shows it |
 | [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
+| [[channels]] | How another product asks a question, and who owns the conversation |
 
 ## Delivery
 
@@ -69,6 +70,8 @@ does not serve the current phase does not go in.
 | [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event |
 | [[adr-011-vector-store-split]] | Vectors move to pgvector; the graph keeps what a citation is made of |
 | [[adr-012-retire-the-graph]] | **Supersedes 002 and 011.** Postgres is the corpus, Qdrant the index, Neo4j is gone |
+| [[adr-013-external-channel-subjects]] | Channels own their users; Ilmi stores an opaque, namespaced subject |
+| [[adr-014-token-allowance]] | The daily allowance is tokens, summed from the messages table |
 
 ## Related
 

@@ -15,6 +15,7 @@ import { ask } from "./ask.ts";
 import { conversations } from "./conversations.ts";
 import { library } from "./library.ts";
 import { telegram } from "../channels/telegram.ts";
+import { muslimtube } from "../channels/muslimtube.ts";
 
 export function registerRoutes(app: Hono<AppEnv>): void {
   // Operational endpoints, unauthenticated and unversioned.
@@ -38,6 +39,8 @@ export function registerRoutes(app: Hono<AppEnv>): void {
   app.route("/v1", ask);
   app.route("/v1", conversations);
 
-  // Channel webhooks verify their own provider signature instead.
+  // Channel webhooks and server-to-server channels verify their own
+  // credential instead, so they sit outside the `/v1` session guards.
   app.route("/channels/telegram", telegram);
+  app.route("/channels/muslimtube", muslimtube);
 }

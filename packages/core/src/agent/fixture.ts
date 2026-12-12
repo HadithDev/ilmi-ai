@@ -104,6 +104,9 @@ function build(request: AskRequest, conversationId: string): AskResponse {
     ],
     sufficiency: "sufficient",
     disclaimer: "context-not-fatwa",
+    // Genuinely zero: no model was called. Reporting a plausible figure here
+    // would make a fixture run spend a real user's daily allowance.
+    usage: { inputTokens: 0, outputTokens: 0 },
   };
 }
 

@@ -99,6 +99,10 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       model: modelFor(req.job),
       max_tokens: config_.maxTokens,
       stream,
+      // Without this the streamed response carries no usage at all and a
+      // streamed answer would cost a user nothing against their allowance,
+      // which is every answer they actually read.
+      ...(stream ? { stream_options: { include_usage: true } } : {}),
       messages: [
         { role: "system", content: req.system },
         ...req.messages.map((m) => ({
@@ -174,6 +178,10 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       if (typeof text !== "string") {
         throw new UpstreamError("Model returned no text content", "openrouter");
       }
+      req.onUsage?.({
+        inputTokens: payload.usage?.prompt_tokens ?? 0,
+        outputTokens: payload.usage?.completion_tokens ?? 0,
+      });
       return text;
     },
 
@@ -204,6 +212,12 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
+        let inputTokens = 0;
+        let outputTokens = 0;
+
+        // `[DONE]` returns from inside the loop, so reporting has to happen on
+        // the way out of either exit rather than after it.
+        const report = () => req.onUsage?.({ inputTokens, outputTokens });
 
         while (true) {
           const { done, value } = await reader.read();
@@ -219,9 +233,18 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
             const trimmed = line.trim();
             if (!trimmed.startsWith("data:")) continue;
             const data = trimmed.slice(5).trim();
-            if (data === "[DONE]") return;
+            if (data === "[DONE]") {
+              report();
+              return;
+            }
             try {
               const frame = JSON.parse(data) as ChatResponse;
+              // The usage frame arrives last and carries no choices, so it has
+              // to be read before the delta check rather than instead of it.
+              if (frame.usage) {
+                inputTokens = frame.usage.prompt_tokens ?? inputTokens;
+                outputTokens = frame.usage.completion_tokens ?? outputTokens;
+              }
               const delta = frame.choices?.[0]?.delta?.content;
               if (delta) yield delta;
             } catch {
@@ -230,6 +253,9 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
             }
           }
         }
+
+        // Reached when the body ends without a `[DONE]` sentinel.
+        report();
       })();
     },
   };

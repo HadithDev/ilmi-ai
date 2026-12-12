@@ -11,6 +11,7 @@
 export * from "./errors.ts";
 export * from "./auth/index.ts";
 export * from "./db/index.ts";
+export * from "./conversations/index.ts";
 export * from "./embeddings/index.ts";
 export * from "./enrichment/index.ts";
 export * from "./llm/index.ts";

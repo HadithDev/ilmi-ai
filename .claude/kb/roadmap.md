@@ -1,6 +1,6 @@
 ---
 title: Roadmap — the phases, and what not to build yet
-updated: 2026-11-15
+updated: 2026-12-12
 ---
 
 # Roadmap
@@ -73,6 +73,24 @@ corpus is small.
 
 ---
 
+## Phase B′ — Muslim Tube asks the questions
+
+**Added 2026-12-12 at the operator's direction, and it jumps the queue**: Muslim Tube is the first
+product with real users, so it is where answer quality gets its first honest test. It does not wait
+for B1/B2 — it is the thing that will make B1 worth doing, because the gold set should be built
+from questions people actually asked.
+
+| | Task | Done when |
+|---|---|---|
+| ~~**M1**~~ | ~~Conversation ownership~~ — **done 2026-12-12** | ✅ `ConversationOwner` + `ownedBy` is the only way to scope a conversation query. Fixes a live cross-user append in `resolveConversation`. [[adr-013-external-channel-subjects]] |
+| ~~**M2**~~ | ~~`channels/muslimtube.ts` + `external_subject`~~ — **done** | ✅ Service key + `X-Ilmi-Subject`. Ask, stream, history, feedback, status. [[channels]] |
+| ~~**M3**~~ | ~~Daily token allowance~~ — **done** | ✅ Usage reported by both adapters, stored per message, summed since UTC midnight. 429 carries the numbers. [[adr-014-token-allowance]] |
+| **M4** | Deploy: `MUSLIMTUBE_CHANNEL_KEY` in Secrets Manager, migration 0005 applied, Muslim Tube's `ILMI_ACCESS` switched on | A Muslim Tube user can ask a question and read their own history back |
+
+**M3 has an unkept promise in it.** The refusal tells a user to upgrade, and there is nothing to
+upgrade to. That is the operator's call, not an engineering one — it is in the open questions in
+[[decision-register]].
+
 ## Deliberately not now
 
 Stating these so they are not re-litigated every session, and so an agent does not helpfully build
@@ -81,7 +99,7 @@ one.
 | Not now | Why | Revisit when |
 |---|---|---|
 | Web search / "fed" data | The sovereign corpus is not yet usable; adding an unciteable second source first inverts the value | After Phase B |
-| Telegram and mobile clients | The server has no answer to serve them | After B3 |
+| ~~Telegram and mobile clients~~ | **Superseded.** The server answers now, and Muslim Tube is a channel — see Phase B′ and [[channels]] | — |
 | Falsafa corpus | Contested epistemics need `reasoned`-rung handling and the position model | After C2 |
 | Self-healing beyond reconciliation | A5's reconcile is the cheap 80%; the rest needs an eval baseline to detect drift against | After B1 |
 | Multi-region, read replicas, caching layers | No traffic yet. Premature | After launch |

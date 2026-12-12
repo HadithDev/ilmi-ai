@@ -8,7 +8,7 @@
 
 import { Hono } from "hono";
 import { and, asc, desc, eq } from "drizzle-orm";
-import { NotFoundError, schema } from "@ilmi/core";
+import { NotFoundError, ownedBy, schema } from "@ilmi/core";
 import { currentUser } from "../middleware/auth.ts";
 import type { AppEnv } from "../app.ts";
 
@@ -27,7 +27,7 @@ conversations.get("/conversations", async (c) => {
       updatedAt: schema.conversations.updatedAt,
     })
     .from(schema.conversations)
-    .where(eq(schema.conversations.userId, user.id))
+    .where(ownedBy({ kind: "user", userId: user.id }))
     .orderBy(desc(schema.conversations.updatedAt))
     .limit(50);
 
@@ -61,7 +61,7 @@ conversations.get("/conversations/:id", async (c) => {
   const [conversation] = await db
     .select()
     .from(schema.conversations)
-    .where(and(eq(schema.conversations.id, id), eq(schema.conversations.userId, user.id)))
+    .where(and(eq(schema.conversations.id, id), ownedBy({ kind: "user", userId: user.id })))
     .limit(1);
 
   if (!conversation) throw new NotFoundError("Conversation not found");
@@ -84,7 +84,7 @@ conversations.delete("/conversations/:id", async (c) => {
     .where(
       and(
         eq(schema.conversations.id, c.req.param("id")),
-        eq(schema.conversations.userId, user.id),
+        ownedBy({ kind: "user", userId: user.id }),
       ),
     );
 

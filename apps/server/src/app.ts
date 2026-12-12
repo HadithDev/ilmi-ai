@@ -15,7 +15,7 @@ import { errorHandler } from "./middleware/error.ts";
 import { registerRoutes } from "./routes/index.ts";
 import { mountWebClient } from "./web.ts";
 import type { Container } from "./container.ts";
-import type { AuthedUser } from "@ilmi/core";
+import type { AuthedUser, ConversationOwner } from "@ilmi/core";
 
 /**
  * Values available on every request context.
@@ -29,6 +29,15 @@ export interface AppEnv {
     container: Container;
     /** Null on anonymous requests. `requireAuth` narrows it for guarded routes. */
     user: AuthedUser | null;
+    /**
+     * Who a channel adapter is acting for, set by that adapter's own guard.
+     *
+     * Separate from `user` on purpose. A channel subject is not an Ilmi
+     * account and must never be mistaken for one — if both lived in `user`, a
+     * route that only meant to serve signed-in people would quietly start
+     * serving channel traffic too.
+     */
+    channelOwner: ConversationOwner | null;
   };
 }
 

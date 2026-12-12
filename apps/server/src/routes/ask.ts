@@ -9,9 +9,16 @@
 
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AskRequest, type AskResponse } from "@ilmi/contracts";
-import { ValidationError, schema, type Database } from "@ilmi/core";
+import {
+  ValidationError,
+  ownedBy,
+  ownerColumns,
+  schema,
+  type ConversationOwner,
+  type Database,
+} from "@ilmi/core";
 import { currentUser } from "../middleware/auth.ts";
 import type { AppEnv } from "../app.ts";
 
@@ -31,24 +38,36 @@ async function parseAskRequest(body: unknown) {
  * Ownership is part of the lookup. A conversation id belonging to someone else
  * must not be writable, and must not be distinguishable from one that does not
  * exist.
+ *
+ * This comment used to sit above a query that matched on the id alone. The
+ * consequence was not only that a stranger's question could be appended to
+ * your thread: the history route scopes correctly, so after appending, the
+ * attacker owned a message in your conversation and could read all of it
+ * back. Taking `ConversationOwner` rather than a user id is what makes the
+ * rule structural — there is no longer a way to call this without scoping.
+ *
+ * An unknown or unowned id opens a NEW conversation rather than failing. A
+ * 404 here would confirm which ids exist, and the caller gets a usable answer
+ * either way.
  */
-async function resolveConversation(
+export async function resolveConversation(
   db: Database,
-  userId: string,
-  request: Awaited<ReturnType<typeof parseAskRequest>>,
+  owner: ConversationOwner,
+  request: { conversationId?: string | undefined; language: string },
+  channel: string,
 ): Promise<string> {
   if (request.conversationId) {
     const [existing] = await db
       .select({ id: schema.conversations.id })
       .from(schema.conversations)
-      .where(eq(schema.conversations.id, request.conversationId))
+      .where(and(eq(schema.conversations.id, request.conversationId), ownedBy(owner)))
       .limit(1);
     if (existing) return existing.id;
   }
 
   const [created] = await db
     .insert(schema.conversations)
-    .values({ channel: "web", userId, language: request.language })
+    .values({ channel, language: request.language, ...ownerColumns(owner) })
     .returning({ id: schema.conversations.id });
 
   if (!created) throw new Error("Failed to open conversation");
@@ -58,7 +77,7 @@ async function resolveConversation(
 /** Record the exchange. Citations are stored as given, not as references into
  *  the graph — the graph is regenerated as enrichment improves, and an answer
  *  must stay explainable exactly as it was delivered. */
-async function persist(
+export async function persist(
   db: Database,
   conversationId: string,
   question: string,
@@ -70,6 +89,10 @@ async function persist(
       conversationId,
       role: "assistant",
       content: response.answer,
+      // Stored on the assistant row because that is the row the cost belongs
+      // to; the daily allowance sums these.
+      inputTokens: response.usage.inputTokens,
+      outputTokens: response.usage.outputTokens,
       citations: response.citations,
       traversal: response.traversal,
       sufficiency: response.sufficiency,
@@ -89,7 +112,12 @@ ask.post("/ask", async (c) => {
   const { agent, db } = c.get("container");
   const user = currentUser(c);
 
-  const conversationId = await resolveConversation(db, user.id, request);
+  const conversationId = await resolveConversation(
+    db,
+    { kind: "user", userId: user.id },
+    request,
+    "web",
+  );
   const response = await agent.answer(request, conversationId);
   await persist(db, conversationId, request.question, response);
 
@@ -108,7 +136,12 @@ ask.post("/ask/stream", async (c) => {
   const { agent, db } = c.get("container");
   const user = currentUser(c);
 
-  const conversationId = await resolveConversation(db, user.id, request);
+  const conversationId = await resolveConversation(
+    db,
+    { kind: "user", userId: user.id },
+    request,
+    "web",
+  );
 
   return streamSSE(c, async (stream) => {
     try {

@@ -103,11 +103,33 @@ export const conversations = pgTable(
     /** Null for anonymous web sessions — asking a religious question without
      *  an account is a legitimate and probably common case. */
     userId: uuid("user_id"),
+    /**
+     * Who owns this conversation on a channel that holds its own accounts.
+     *
+     * Namespaced per channel (`mt:<id>` for Muslim Tube), because the id
+     * spaces of two channels can collide and a bare id would let one
+     * channel's user inherit another's history.
+     *
+     * Deliberately NOT a foreign key to `users`: Ilmi has no account for
+     * these people and must not grow one. The channel vouches for the
+     * subject, and the subject is opaque here — see
+     * [[adr-013-external-channel-subjects]].
+     *
+     * Exactly one of `userId` and `externalSubject` is set on any row with an
+     * owner; both null is an anonymous web conversation.
+     */
+    externalSubject: text("external_subject"),
     language: varchar("language", { length: 2 }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("conversations_user_idx").on(table.userId, table.createdAt)],
+  (table) => [
+    index("conversations_user_idx").on(table.userId, table.createdAt),
+    // Serves both the history list (subject, newest first) and the daily
+    // ceiling count (subject, since midnight), which are the only two ways a
+    // channel conversation is ever looked up.
+    index("conversations_subject_idx").on(table.externalSubject, table.createdAt),
+  ],
 );
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -138,6 +160,23 @@ export const messages = pgTable(
     traversal: jsonb("traversal"),
     sufficiency: varchar("sufficiency", { length: 16 }),
     mode: varchar("mode", { length: 16 }),
+
+
+    /**
+     * What this answer cost, as the provider reported it.
+     *
+     * Nullable, and null means "not recorded" rather than zero — rows written
+     * before this existed, and any provider that reports no usage. The daily
+     * allowance therefore treats null as nothing spent, which errs toward
+     * letting someone ask rather than refusing them over a number we never
+     * had.
+     *
+     * On the message rather than a counter table because the counter would be
+     * a second source of truth that drifts, and because answering "why did
+     * today cost that much" needs the individual answers, not a total.
+     */
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
