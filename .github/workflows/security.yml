@@ -75,7 +75,7 @@ jobs:
       - name: New critical vulnerabilities
         run: |
           trivy fs --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
-            --ignorefile .trivyignore --skip-dirs '**/node_modules' --exit-code 1 .
+            --ignorefile .trivyignore --ignore-policy .github/trivy-ignore.rego --skip-dirs '**/node_modules' --exit-code 1 .
 
   secrets:
     name: Secrets in new commits

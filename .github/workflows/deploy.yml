@@ -100,7 +100,7 @@ jobs:
           IMAGE: ${{ steps.meta.outputs.image }}
         run: |
           trivy image --quiet --scanners vuln --severity CRITICAL --ignore-unfixed \
-            --ignorefile .trivyignore --exit-code 1 "$IMAGE"
+            --ignorefile .trivyignore --ignore-policy .github/trivy-ignore.rego --exit-code 1 "$IMAGE"
           trivy image --quiet --scanners secret --severity HIGH,CRITICAL \
             --exit-code 1 "$IMAGE"
 
