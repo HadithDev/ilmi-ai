@@ -1,158 +1,351 @@
 /**
  * The answering agent.
  *
- * Retrieves, generates, and refuses to let an answer cite something it did not
- * retrieve. Bounded by construction: one retrieval round, no reflection loop
- * yet — see "What this does not do" at the foot of the file.
+ * Route, then do only the work the message needs:
+ *
+ *   router (Haiku) ──┬─ chat     → short reply, no search
+ *                    ├─ general  → unsourced answer, labelled
+ *                    └─ evidence → search 1–3 phrasings at once
+ *                                  → (detailed) look again + traverse
+ *                                  → judge → write → validate citations
+ *
+ * The raw question is searched while the router is still deciding, so the
+ * evidence path pays for the router only in the time it takes, not on top of
+ * the search. See `.claude/kb/decisions/adr-017-route-before-retrieving.md`.
+ *
+ * Bounded by construction: one router call, at most one search round of
+ * phrasings in parallel, and in detailed depth the expander's capped rounds.
  */
 
-import {
-  type AnswerMode,
-  type AskRequest,
-  type AskResponse,
-  type AskStreamEvent,
-  type Citation,
-  type HadithCitation,
-  type Sufficiency,
+import type {
+  AnswerDepth,
+  AnswerRoute,
+  AskRequest,
+  AskResponse,
+  AskStreamEvent,
+  Citation,
+  HadithCitation,
+  Sufficiency,
+  TraversalStep,
 } from "@ilmi/contracts";
 import { IlmiError } from "../errors.ts";
-import type { LlmClient } from "../llm/client.ts";
-import { effortForMode } from "../llm/models.ts";
+import type { LlmClient, LlmRequest } from "../llm/client.ts";
+import type { Effort } from "../llm/models.ts";
 import { createUsageMeter, type TokenUsage } from "../llm/usage.ts";
-import type { Retriever, RetrievedHadith } from "../retrieval/index.ts";
-import { GROUNDING_RULES, type Agent } from "./types.ts";
+import type {
+  EvidenceExpander,
+  RetrievalResult,
+  Retriever,
+  RetrievedHadith,
+} from "../retrieval/index.ts";
+import { route, type RouteDecision, type Turn } from "./router.ts";
+import {
+  CHAT_RULES,
+  DEPTH_INSTRUCTIONS,
+  GENERAL_RULES,
+  GROUNDING_RULES,
+  type Agent,
+} from "./types.ts";
 
 export interface AgentDeps {
   llm: LlmClient;
+  /** Single-shot search. Each phrasing the router writes is one call. */
   retriever: Retriever;
+  /** Gap-driven extra rounds and traversal, for detailed answers. Without
+   *  it, a detailed answer reads more narrations but searches once. */
+  expander?: EvidenceExpander;
+  /** Earlier turns of the conversation, oldest first. Without it every
+   *  question is answered alone. */
+  history?: (conversationId: string) => Promise<Turn[]>;
+  /** A sentence or two on what Ilmi holds, for "what can you do?". Live,
+   *  because a stale count is a claim about evidence that is no longer true. */
+  library?: () => Promise<string>;
 }
+
+export type { Turn } from "./router.ts";
 
 export class UngroundedAnswerError extends IlmiError {
   readonly code = "ungrounded_answer";
 }
 
 /**
- * How many narrations reach the model.
+ * What each depth may spend.
  *
- * Mode-dependent because the modes want different things: `cite` wants the
- * most on-point narrations, `context` wants the surrounding evidence. Also a
- * context-budget decision — ten narrations in three languages is already
- * several thousand tokens, and padding it with weak matches dilutes the strong
- * ones rather than adding recall.
+ * `evidence` is how many narrations reach the writer: ten in three languages
+ * is already several thousand tokens, and padding with weak matches dilutes
+ * the strong ones. `maxTokens` replaced a flat 16,000 — see
+ * `JOB_CONFIG.generation` for the 402 that forced it. Concise runs without
+ * reasoning: over five narrations it adds little and is most of the wait.
  */
-const EVIDENCE_LIMIT: Record<AnswerMode, number> = {
-  cite: 5,
-  explain: 8,
-  context: 12,
+export const DEPTH_BUDGET: Record<AnswerDepth, { evidence: number; maxTokens: number; effort: Effort | null }> = {
+  concise: { evidence: 5, maxTokens: 1_500, effort: null },
+  detailed: { evidence: 10, maxTokens: 6_000, effort: "medium" },
 };
+
+/** Turns of history the writer sees. The router reads its own window. */
+const WRITER_HISTORY_TURNS = 4;
+const WRITER_TURN_CHARS = 1_200;
+
+/** Everything the writer needs, decided before a token is generated. */
+interface Plan {
+  route: AnswerRoute;
+  depth: AnswerDepth;
+  citations: Citation[];
+  traversal: TraversalStep[];
+  sufficiency: Sufficiency;
+  allowedIds: ReadonlySet<string>;
+  llmRequest: LlmRequest;
+}
+
+type Meter = { record: (u: TokenUsage) => void };
 
 export function createAgent(deps: AgentDeps): Agent {
   /**
-   * Gather evidence and build the prompt around it.
+   * Route, gather and build the writing request.
    *
    * Shared by both entrypoints so the streaming and non-streaming answers
    * cannot diverge — two code paths to the same answer is how two versions of
    * the truth get built by accident.
    */
-  async function prepare(request: AskRequest, meter: { record: (u: TokenUsage) => void }) {
-    const retrieved = await deps.retriever.retrieve({
-      question: request.question,
-      language: request.language,
-      limit: EVIDENCE_LIMIT[request.mode],
-    });
+  async function plan(
+    request: AskRequest,
+    conversationId: string,
+    meter: Meter,
+    onStage: (stage: string) => void,
+  ): Promise<Plan> {
+    const history = deps.history ? await deps.history(conversationId).catch(() => []) : [];
 
-    const citations = retrieved.hadiths.map(toCitation);
-    const sources = renderSources(retrieved.hadiths);
-    const sufficiency = await judge(deps.llm, request.question, retrieved.hadiths, sources, meter);
+    // Speculative: started before the router answers, used only if it says
+    // `evidence`. An embedding and a vector query cost far less than making
+    // every sourced answer wait for the router first.
+    const speculative = settle(
+      deps.retriever.retrieve({
+        question: request.question,
+        language: request.language,
+        limit: DEPTH_BUDGET[request.depth].evidence,
+      }),
+    );
+
+    const decision = await route(deps.llm, request.question, history, meter);
+    const depth = decision.depth ?? request.depth;
+    const budget = DEPTH_BUDGET[depth];
+
+    if (decision.route === "chat") {
+      const library = deps.library ? await deps.library().catch(() => "") : "";
+      return {
+        ...unsourced("chat", depth),
+        llmRequest: {
+          job: "quick",
+          system: CHAT_RULES,
+          messages: [{
+            role: "user",
+            content: [
+              library ? `What Ilmi holds right now: ${library}` : "",
+              historyBlock(history),
+              `Reply in language: ${request.language}`,
+              `Message: ${request.question}`,
+            ].filter(Boolean).join("\n\n"),
+          }],
+          onUsage: meter.record,
+        },
+      };
+    }
+
+    if (decision.route === "general") {
+      return {
+        ...unsourced("general", depth),
+        llmRequest: {
+          job: "generation",
+          system: GENERAL_RULES,
+          messages: [{
+            role: "user",
+            content: [
+              historyBlock(history),
+              DEPTH_INSTRUCTIONS[depth],
+              `Question (${request.language}): ${decision.standalone}`,
+            ].filter(Boolean).join("\n\n"),
+          }],
+          effort: budget.effort,
+          maxTokens: budget.maxTokens,
+          onUsage: meter.record,
+        },
+      };
+    }
+
+    onStage("searching the corpus");
+    const { hadiths, traversal } = await gather(request, decision, depth, speculative, meter);
+    const sources = renderSources(hadiths);
+    const sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+
+    if (sufficiency === "none") {
+      // Retrieved narrations that do not address the question are not shown:
+      // a card beside "nothing in the sources covers this" reads as evidence.
+      return {
+        route: "evidence",
+        depth,
+        citations: [],
+        traversal,
+        sufficiency,
+        allowedIds: new Set(),
+        llmRequest: {
+          job: "quick",
+          system: GROUNDING_RULES,
+          messages: [{ role: "user", content: noEvidenceMessage(request) }],
+          onUsage: meter.record,
+        },
+      };
+    }
 
     return {
-      retrieved,
-      citations,
+      route: "evidence",
+      depth,
+      citations: hadiths.map(toCitation),
+      traversal,
       sufficiency,
-      // Numbered from 1 so the markers in the prose line up with the source
-      // cards a reader sees beside it.
-      sources,
-      allowedIds: new Set(retrieved.hadiths.map((h) => String(h.hadithId))),
+      // Numbered from 1 so the markers in the prose line up with the
+      // references a reader sees beside it.
+      allowedIds: new Set(hadiths.map((h) => String(h.hadithId))),
+      llmRequest: {
+        job: "generation",
+        system: GROUNDING_RULES,
+        messages: [{
+          role: "user",
+          content: [
+            historyBlock(history),
+            `Question (${request.language}): ${decision.standalone}`,
+            `Answer mode: ${request.mode}`,
+            DEPTH_INSTRUCTIONS[depth],
+            sufficiency === "partial"
+              ? "The sources only partly address this. Say what they do cover and what they leave open."
+              : "",
+            "SOURCES — these are the only texts you may use:",
+            sources,
+          ].filter(Boolean).join("\n\n"),
+        }],
+        effort: budget.effort,
+        maxTokens: budget.maxTokens,
+        onUsage: meter.record,
+      },
     };
   }
 
-  function userMessage(request: AskRequest, sources: string, sufficiency: Sufficiency): string {
-    if (sufficiency === "none") {
-      // Reached when narrations WERE retrieved but none addresses the question,
-      // as well as when nothing was retrieved at all. Both are the same
-      // instruction: do not improvise over evidence that does not fit.
-      // No evidence reached the model, so there is nothing to ground an answer
-      // in. It is told that explicitly rather than handed an empty source
-      // block and left to improvise — which is precisely when a model invents.
-      return [
-        `Question (${request.language}): ${request.question}`,
-        "",
-        "NO VERIFIED SOURCES were found for this question in the corpus.",
-        "Say so plainly, in one short paragraph. Do not answer from your own",
-        "knowledge, do not cite anything, and do not speculate about what the",
-        "answer might be. Suggest they ask a qualified scholar.",
-      ].join("\n");
+  /**
+   * Search every phrasing at once and merge.
+   *
+   * Merged round-robin rather than by score: scores are not comparable
+   * across queries (`RetrievedHadith.score`), so sorting would let whichever
+   * phrasing happens to score high crowd out the rest. Round-robin gives each
+   * phrasing its best hits first, with the raw question leading.
+   */
+  async function gather(
+    request: AskRequest,
+    decision: RouteDecision,
+    depth: AnswerDepth,
+    speculative: Promise<Settled<RetrievalResult>>,
+    meter: Meter,
+  ): Promise<{ hadiths: RetrievedHadith[]; traversal: TraversalStep[] }> {
+    const limit = DEPTH_BUDGET[depth].evidence;
+    const seen = new Set([request.question.trim().toLowerCase()]);
+    const phrasings: string[] = [];
+    // A follow-up's standalone form leads, because the raw "and for women?"
+    // retrieves nothing useful on its own.
+    for (const q of [decision.standalone, ...decision.queries]) {
+      const key = q.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      phrasings.push(q);
     }
 
-    return [
-      `Question (${request.language}): ${request.question}`,
-      `Answer mode: ${request.mode}`,
-      "",
-      "SOURCES — these are the only texts you may use:",
-      "",
-      sources,
-    ].join("\n");
+    const results = await Promise.all([
+      speculative,
+      ...phrasings.map((question) =>
+        settle(deps.retriever.retrieve({ question, language: request.language, limit })),
+      ),
+    ]);
+
+    const lists = results.filter((r): r is { ok: true; value: RetrievalResult } => r.ok).map((r) => r.value.hadiths);
+    if (lists.length === 0) {
+      // Every search failed — an outage, not an empty corpus. Rethrown so it
+      // surfaces as an error rather than as "no evidence", which would tell
+      // the reader the sources are silent when they were never read.
+      const failure = results.find((r): r is { ok: false; error: unknown } => !r.ok);
+      throw failure?.error ?? new Error("retrieval failed");
+    }
+
+    let hadiths = interleave(lists).slice(0, limit);
+    let traversal: TraversalStep[] = phrasings.map((q) => ({
+      from: request.question,
+      edge: `search:${q}`,
+      to: "phrasing",
+      status: "verified" as const,
+    }));
+
+    if (depth === "detailed" && deps.expander) {
+      const expanded = await deps.expander.expand(
+        { question: decision.standalone, language: request.language, limit },
+        hadiths,
+        [request.question, ...phrasings],
+        meter.record,
+      );
+      hadiths = expanded.hadiths;
+      traversal = [...traversal, ...expanded.steps];
+    }
+
+    return { hadiths, traversal };
+  }
+
+  function respond(
+    request: AskRequest,
+    conversationId: string,
+    p: Plan,
+    prose: string,
+    usage: TokenUsage,
+  ): AskResponse {
+    return {
+      conversationId,
+      answer: validateCitations(prose.trim(), p.allowedIds),
+      language: request.language,
+      mode: request.mode,
+      depth: p.depth,
+      route: p.route,
+      grounded: p.route === "evidence" && p.citations.length > 0,
+      citations: p.citations,
+      traversal: p.traversal,
+      sufficiency: p.sufficiency,
+      disclaimer: "context-not-fatwa",
+      usage,
+    };
   }
 
   return {
     async answer(request, conversationId): Promise<AskResponse> {
-      // One meter for the whole answer. Generation is the visible call, but
-      // judging sufficiency is a model call too, and a limit that counted only
-      // what the reader can see would undercount every question.
+      // One meter for the whole answer: routing, judging and planning are
+      // model calls too, and a limit that counted only what the reader can
+      // see would undercount every question.
       const meter = createUsageMeter();
-      const { citations, sufficiency, sources, allowedIds } = await prepare(request, meter);
-
-      const prose = await deps.llm.complete({
-        job: "generation",
-        system: GROUNDING_RULES,
-        messages: [{ role: "user", content: userMessage(request, sources, sufficiency) }],
-        effort: effortForMode(request.mode),
-        onUsage: meter.record,
-      });
-
-      return {
-        conversationId,
-        answer: validateCitations(prose, allowedIds),
-        language: request.language,
-        mode: request.mode,
-        citations,
-        traversal: [],
-        sufficiency,
-        disclaimer: "context-not-fatwa",
-        usage: meter.total,
-      };
+      const p = await plan(request, conversationId, meter, () => {});
+      const prose = await deps.llm.complete(p.llmRequest);
+      return respond(request, conversationId, p, prose, meter.total);
     },
 
     async *answerStream(request, conversationId): AsyncIterable<AskStreamEvent> {
-      yield { type: "status", stage: "searching the corpus" };
+      yield { type: "status", stage: "reading the question" };
 
       const meter = createUsageMeter();
-      const { citations, sufficiency, sources, allowedIds } = await prepare(request, meter);
+      // Stages raised inside planning are collected and replayed: a generator
+      // cannot yield from inside a callback.
+      const stages: string[] = [];
+      const p = await plan(request, conversationId, meter, (stage) => stages.push(stage));
+      for (const stage of stages) yield { type: "status", stage };
 
       // Citations before prose, so source cards render while the answer is
       // still arriving rather than making a reader wait to discover what it
-      // was based on.
-      yield { type: "citations", citations };
+      // was based on. Empty for an unsourced route, which is itself the signal.
+      yield { type: "citations", citations: p.citations };
       yield { type: "status", stage: "writing" };
 
       let prose = "";
-      for await (const delta of deps.llm.stream({
-        job: "generation",
-        system: GROUNDING_RULES,
-        messages: [{ role: "user", content: userMessage(request, sources, sufficiency) }],
-        effort: effortForMode(request.mode),
-        onUsage: meter.record,
-      })) {
+      for await (const delta of deps.llm.stream(p.llmRequest)) {
         prose += delta;
         yield { type: "delta", text: delta };
       }
@@ -161,25 +354,81 @@ export function createAgent(deps: AgentDeps): Agent {
       // briefly see a marker that gets corrected in the final response. The
       // alternative is buffering the whole answer and losing streaming
       // entirely, and an unknown marker renders as inert text rather than a
-      // false citation — the prose around it is still grounded.
-      yield {
-        type: "done",
-        response: {
-          conversationId,
-          answer: validateCitations(prose, allowedIds),
-          language: request.language,
-          mode: request.mode,
-          citations,
-          traversal: [],
-          sufficiency,
-          disclaimer: "context-not-fatwa",
-          // Read after the stream has drained: the adapters report usage on
-          // the terminal frame, so reading it earlier gives zero.
-          usage: meter.total,
-        },
-      };
+      // false citation — the prose around it is still grounded. Usage is read
+      // after the stream has drained: adapters report it on the last frame.
+      yield { type: "done", response: respond(request, conversationId, p, prose, meter.total) };
     },
   };
+}
+
+/** The parts of a plan that are the same for every unsourced route. */
+function unsourced(routeName: "chat" | "general", depth: AnswerDepth) {
+  return {
+    route: routeName,
+    depth,
+    citations: [] as Citation[],
+    traversal: [] as TraversalStep[],
+    // `none` because no verified evidence was used — which is true, and is
+    // what keeps the field from ever reading as a confidence signal on an
+    // answer that cites nothing. Channels render the route, not this.
+    sufficiency: "none" as const,
+    allowedIds: new Set<string>(),
+  };
+}
+
+function noEvidenceMessage(request: AskRequest): string {
+  // Reached when narrations WERE retrieved but none addresses the question,
+  // as well as when nothing was retrieved at all. Both are the same
+  // instruction: do not improvise over evidence that does not fit. It is
+  // told that explicitly rather than handed an empty source block and left to
+  // improvise — which is precisely when a model invents.
+  return [
+    `Question (${request.language}): ${request.question}`,
+    "",
+    "NO VERIFIED SOURCES were found for this question in the corpus.",
+    "Say so plainly, in two or three sentences, in the language asked. Do not",
+    "answer from your own knowledge, do not cite anything, and do not speculate",
+    "about what the answer might be. Suggest rephrasing with the specific topic,",
+    "or asking a qualified scholar.",
+  ].join("\n");
+}
+
+function historyBlock(history: readonly Turn[]): string {
+  const recent = history.slice(-WRITER_HISTORY_TURNS);
+  if (recent.length === 0) return "";
+  // Labelled as context so an earlier answer is never treated as a source:
+  // only the SOURCES block below may be cited.
+  return [
+    "Earlier in this conversation (context only — not a source, do not cite it):",
+    ...recent.map((t) => `${t.role}: ${t.content.length > WRITER_TURN_CHARS ? `${t.content.slice(0, WRITER_TURN_CHARS)}…` : t.content}`),
+  ].join("\n");
+}
+
+/** Round-robin merge, first occurrence wins. Exported for tests. */
+export function interleave(lists: readonly (readonly RetrievedHadith[])[]): RetrievedHadith[] {
+  const out: RetrievedHadith[] = [];
+  const seen = new Set<string>();
+  const longest = Math.max(0, ...lists.map((l) => l.length));
+  for (let i = 0; i < longest; i += 1) {
+    for (const list of lists) {
+      const h = list[i];
+      if (!h || seen.has(h.hadithId)) continue;
+      seen.add(h.hadithId);
+      out.push(h);
+    }
+  }
+  return out;
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** A promise that never rejects, so an unused speculative search cannot
+ *  surface as an unhandled rejection. */
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(
+    (value) => ({ ok: true as const, value }),
+    (error: unknown) => ({ ok: false as const, error }),
+  );
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -350,14 +599,12 @@ function describeMatch(h: RetrievedHadith): string {
 /**
  * Stated so nobody reads this as finished:
  *
- * - **No reflection loop.** One retrieval round. `MAX_RETRIEVAL_ROUNDS` is 3
- *   and unused — the agent cannot notice a gap and search again, so a question
- *   needing two angles gets one.
- * - **No query transformation.** The question goes to the embedder as typed.
- *   Step-back and HyDE are configured as a job and not called.
- *   For a terse question ("fasting?") this will under-retrieve.
- * - **No conversation history.** Each question is answered alone; a follow-up
- *   referring to "it" has no referent.
- * - **Sufficiency is counted, not judged.** Three narrations is called
- *   sufficient regardless of whether they bear on the question.
+ * - **Hadith only.** The router can tell a Qur'an question from a hadith one,
+ *   but the retriever reads only hadith vectors, so both go to the same
+ *   search. When verses and tafsir are searchable, a model choosing among
+ *   search tools starts to earn its cost over a fixed route — see adr-017.
+ * - **The router is unmeasured.** Its tests check parsing and fallbacks, not
+ *   how often it routes a real question correctly. The gold set (B1) should
+ *   carry a route label per question.
+ * - **History is a window, not memory.** The last few turns, clipped.
  */

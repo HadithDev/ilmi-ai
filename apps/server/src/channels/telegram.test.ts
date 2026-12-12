@@ -19,6 +19,8 @@ import {
   parseAllowList,
   parseCommand,
   renderAnswer,
+  toPlainText,
+  toTelegramHtml,
   renderSources,
   splitMessage,
   type TelegramUpdate,
@@ -183,5 +185,47 @@ describe("renderSources", () => {
   });
   test("admits an empty corpus rather than printing zeros", () => {
     expect(renderSources([])).toContain("holds no hadith yet");
+  });
+});
+
+describe("answer shape (adr-017)", () => {
+  const cite = { kind: "hadith", reference: "Sahih al-Bukhari 1", grade: "sahih", gradeAssessed: false } as unknown as Citation;
+  const base = { answer: "Body [1].", citations: [cite], sufficiency: "sufficient", route: "evidence", grounded: true };
+
+  test("a sourced answer opens with where it came from and ends with references", () => {
+    const text = renderAnswer(base as unknown as AskResponse);
+    expect(text.startsWith("**Answered from 1 verified hadith**")).toBe(true);
+    expect(text.indexOf("**References**")).toBeGreaterThan(text.indexOf("Body"));
+    expect(text).toContain("not a fatwa");
+  });
+
+  test("a general answer is labelled unsourced and still carries the disclaimer", () => {
+    const text = renderAnswer({ ...base, citations: [], route: "general", grounded: false, sufficiency: "none" } as unknown as AskResponse);
+    expect(text).toContain("General answer, not from Ilmi's verified sources");
+    expect(text).not.toContain("References");
+    expect(text).toContain("not a fatwa");
+  });
+
+  test("small talk gets no label and no disclaimer", () => {
+    const text = renderAnswer({ ...base, answer: "Wa alaikum assalam.", citations: [], route: "chat", grounded: false, sufficiency: "none" } as unknown as AskResponse);
+    expect(text).toBe("Wa alaikum assalam.");
+  });
+
+  test("HTML output escapes everything before adding the only tag it makes", () => {
+    expect(toTelegramHtml("a < b & **c** > d")).toBe("a &lt; b &amp; <b>c</b> &gt; d");
+    expect(toTelegramHtml("## What it says\n- one\n- two")).toBe("<b>What it says</b>\n• one\n• two");
+    // An unpaired marker stays text rather than opening a tag that never closes.
+    expect(toTelegramHtml("**open")).toBe("**open");
+    expect(toPlainText("## H\n- x **y**")).toBe("H\n• x y");
+  });
+
+  test("/detailed alone sets the length; with a question it answers that one", () => {
+    expect(parseCommand("/detailed")).toEqual({ kind: "depth", depth: "detailed", text: "" });
+    expect(parseCommand("/detailed what breaks wudu?")).toEqual({
+      kind: "depth",
+      depth: "detailed",
+      text: "what breaks wudu?",
+    });
+    expect(parseCommand("/concise")).toEqual({ kind: "depth", depth: "concise", text: "" });
   });
 });

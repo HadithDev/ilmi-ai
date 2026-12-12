@@ -83,12 +83,18 @@ function toCard(citation: Citation): CardCitation {
 export function MessageTurn({ turn }: { turn: Turn }) {
   const [active, setActive] = useState<number | null>(null);
 
+  // Where the answer came from, always stated: an unsourced answer must never
+  // be mistaken for a sourced one by the absence of cards. See adr-017.
   const sourceLine =
     turn.citations.length > 0
-      ? `${turn.citations.length} verified source${turn.citations.length === 1 ? "" : "s"}`
+      ? `Answered from ${turn.citations.length} verified source${turn.citations.length === 1 ? "" : "s"}`
       : turn.streaming
-        ? "Searching the corpus"
-        : "No sources";
+        ? "Reading the question"
+        : turn.route === "general"
+          ? "General answer, not from Ilmi's verified sources"
+          : turn.route === "chat"
+            ? "About Ilmi"
+            : "No sources";
 
   return (
     <div className="mx-auto grid w-full max-w-[92rem] grid-cols-1 gap-x-12 px-6 py-10 xl:grid-cols-[minmax(0,1fr)_var(--rail-width)]">
@@ -116,7 +122,7 @@ export function MessageTurn({ turn }: { turn: Turn }) {
             {/* The honest outcome, designed rather than tucked away. If
                 refusing looks like failure and answering looks like success,
                 the system is under quiet pressure to answer. */}
-            {!turn.streaming && turn.sufficiency === "none" && (
+            {!turn.streaming && turn.sufficiency === "none" && (turn.route ?? "evidence") === "evidence" && (
               <p className="mt-6 rounded-lg bg-raised px-4 py-3 text-sm text-ink-muted">
                 The verified corpus does not cover this question. Nothing was cited because nothing
                 relevant was found — not because the answer is uncertain.

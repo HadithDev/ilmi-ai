@@ -79,7 +79,8 @@ image, or it switches on a code path that is not there.
 `git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
 
 ### Retrieval has no traversal or reranker
-Vector fusion is the whole ranking. A narration reachable only by an edge — a kitab sibling, a
+Vector fusion is the whole ranking for `concise` answers; `detailed` adds kitab/narrator traversal
+and gap-driven extra rounds ([[retrieval]]), unmeasured. A narration reachable only by an edge — a kitab sibling, a
 verse reference, a scholar-signed juristic relation — is missed, and `RetrievalResult.steps` is
 always empty. `KIND_WEIGHTS` is an informed guess that the gold set should settle. A cross-encoder
 reranker over the top 20 is probably the largest precision win still available.
@@ -88,12 +89,17 @@ reranker over the top 20 is probably the largest precision win still available.
 `Citation` carries them; the retriever searches only `:Hadith` vectors. A question whose answer is
 a verse finds nothing — which is the qawwam case.
 
-### The agent answers in one round
-`MAX_RETRIEVAL_ROUNDS` is 3 and unused. No reflection-driven re-search, no query transformation
-(step-back and HyDE are configured as a job and never called), no conversation history — a
-follow-up saying "it" has no referent.
-
 ## Medium
+
+### The router is unmeasured
+Every message is classified by a Haiku router before anything is searched ([[adr-017-route-before-retrieving]]):
+`chat`, `general` or `evidence`. There is no labelled routing set — the gold set has no route
+column — so the misroute rate is unknown. It fails toward `evidence` on an error or an unparseable
+reply, which does not help with a confident wrong answer. The costly mistake is a religious
+question routed to `general`: the answer would be unsourced and, unlike an evidence answer, would
+pass through no citation validator, only prompt rules (`GENERAL_RULES`). Nothing logs the route
+against the question for review either, beyond `AskResponse.route`. Fix: add route labels to the
+gold set under B1 and report routing accuracy next to recall.
 
 ### The Muslim Tube subject namespace is enforced by the adapter, not the database
 `external_subject` is plain text. `mt:` is checked in `channels/muslimtube.ts` on the way in, and

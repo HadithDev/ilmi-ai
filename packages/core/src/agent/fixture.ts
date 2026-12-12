@@ -96,6 +96,9 @@ function build(request: AskRequest, conversationId: string): AskResponse {
     answer: FIXTURE_NOTICE + BODY,
     language: request.language,
     mode: request.mode,
+    depth: request.depth,
+    route: "evidence",
+    grounded: true,
     citations: CITATIONS,
     traversal: [
       { from: "concept:fast-nullifiers", edge: "ABOUT", to: "bukhari-1934", status: "derived" },

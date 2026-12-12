@@ -39,30 +39,60 @@ export function AnswerProse({
     );
   }
 
+  // The agent writes a closed markup subset — `## ` headings, `- ` lists and
+  // `**bold**` (GROUNDING_RULES rule 7). Rendered here by hand rather than by
+  // a markdown library, so nothing outside that subset can become markup.
+  const last = paragraphs.length - 1;
+  const caret = (
+    <span
+      aria-hidden
+      className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-pulse bg-ink-faint"
+    />
+  );
+
   return (
     <div className="space-y-5" aria-live="polite">
-      {paragraphs.map((paragraph, paragraphIndex) => (
-        <p
-          key={paragraphIndex}
-          className={cn(
-            "font-reading text-[1.0625rem] leading-[1.7] text-ink",
-            // The closing paragraph is always the scholar referral; it is
-            // advice about the answer rather than part of it, so it sits back.
-            !streaming && paragraphIndex === paragraphs.length - 1 && "text-ink-muted",
-          )}
-        >
-          {renderWithMarkers(paragraph, activeCitation, onCitationHover)}
-          {streaming && paragraphIndex === paragraphs.length - 1 && (
-            // Ink, not malachite. A blinking accent-coloured caret spends the
-            // one reserved colour on "still typing", which is the least
-            // important thing on the page.
-            <span
-              aria-hidden
-              className="ms-0.5 inline-block h-[1em] w-[2px] translate-y-[0.15em] animate-pulse bg-ink-faint"
-            />
-          )}
-        </p>
-      ))}
+      {paragraphs.map((paragraph, paragraphIndex) => {
+        const lines = paragraph.split("\n");
+        const heading = /^#{1,6}\s+(.+)$/.exec(lines[0] ?? "");
+        const body = heading ? lines.slice(1) : lines;
+        const isList = body.length > 0 && body.every((line) => /^\s*[-*]\s+/.test(line));
+        const tail = streaming && paragraphIndex === last ? caret : null;
+        const text = (line: string) => renderWithMarkers(line, activeCitation, onCitationHover);
+
+        return (
+          <div key={paragraphIndex} className="space-y-2">
+            {heading && (
+              <h3 className="font-reading text-lg font-semibold text-ink">
+                {heading[1]!.replace(/\*\*/g, "")}
+              </h3>
+            )}
+            {isList ? (
+              <ul className="list-disc space-y-1.5 ps-5 font-reading text-[1.0625rem] leading-[1.7] text-ink">
+                {body.map((line, i) => (
+                  <li key={i}>
+                    {text(line.replace(/^\s*[-*]\s+/, ""))}
+                    {i === body.length - 1 && tail}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              body.length > 0 && (
+                <p className="font-reading text-[1.0625rem] leading-[1.7] text-ink">
+                  {body.map((line, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && <br />}
+                      {text(line)}
+                    </Fragment>
+                  ))}
+                  {tail}
+                </p>
+              )
+            )}
+            {heading && body.length === 0 && tail}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -84,9 +114,17 @@ function renderWithMarkers(
   // Two things are lifted out of the run of text: reference markers, and the
   // salawat ligature, which Amiri draws at about twice the height of the
   // surrounding Latin and which therefore lands on the line above.
-  const parts = paragraph.split(/(\[\d+\]|[\uFDFA\uFDFB])/g);
+  const parts = paragraph.split(/(\[\d+\]|[\uFDFA\uFDFB]|\*\*[^*\n]+?\*\*)/g);
 
   return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={index} className="font-semibold">
+          {renderWithMarkers(part.slice(2, -2), activeCitation, onHover)}
+        </strong>
+      );
+    }
+
     if (part === "\uFDFA" || part === "\uFDFB") {
       return (
         <span key={index} className="salawat">

@@ -1,6 +1,6 @@
 ---
 title: Guardrails — grounding, attribution, and the no-fatwa boundary
-updated: 2026-11-15
+updated: 2026-12-12
 ---
 
 # Guardrails
@@ -21,7 +21,7 @@ Published evaluations of general models on Islamic questions report four recurri
 Rules 1–2 below address the first two; rule 4 the third; rule 5 the fourth. They are not stylistic
 preferences.
 
-## The six rules
+## The seven rules
 
 | # | Rule | Mechanism behind it |
 |---|---|---|
@@ -31,6 +31,29 @@ preferences.
 | 4 | **Disagreement is an answer** — present each position with whose it is; never choose, average, or omit | ⚠️ **nothing in the data supports this yet** |
 | 5 | **No ruling** — lay out the evidence, name what turns on details you cannot know, direct to a scholar | — |
 | 6 | **The person asking** — answer what they actually asked first; plain, no lecturing | — |
+| 7 | **Answer format** — a closed markup subset: `## ` headings, `- ` lists, `**bold**`. Never list sources and never add a closing disclaimer | Channels render references and the disclaimer from the citations, built by code (`ANSWER_FORMAT` in `types.ts`) |
+
+Rule 7 used to read "plain prose, no markdown". Markdown headings and lists made long answers
+readable, so it became a closed subset: the web `AnswerProse` and Telegram's HTML renderer each
+handle exactly that subset and nothing else, so anything outside it would show as stray symbols.
+The model listing sources itself is forbidden because a model-written list can name what was not
+retrieved; the reference list is built from validated citations.
+
+## The general route is a deliberate exception to rule 1
+
+On 2026-12-12 the operator decided that a question needing no religious evidence may be answered
+from the model's own knowledge ([[adr-017-route-before-retrieving]]). `GENERAL_RULES` bounds it:
+never quote, paraphrase or attribute a hadith or verse, never name a narration, never say what
+Islam teaches, permits, forbids or requires, never rule; where that would be needed, say Ilmi
+answers it from verified sources and suggest asking directly. The answer is labelled "General
+answer, not from Ilmi's verified sources". ⚠️ These are prompt rules, not a mechanical gate: the
+citation validator has nothing to check on a route with no citations, and a misrouted religious
+question would arrive here ([[known-issues]]). When the evidence route finds `none`, citations are
+dropped and a short no-evidence reply is written, so rule 1's "I don't have verified evidence"
+remains the answer for religious questions.
+
+Conversation history is given to the router and writer as context and labelled as such; it is not
+in the retrieved set, so it cannot be cited.
 
 ## The gap in rule 4
 

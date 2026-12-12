@@ -156,7 +156,7 @@ export function Chat({ onOpenSources }: { onOpenSources: () => void }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="reading-ground min-h-0 flex-1 overflow-y-auto">
             {turns.length === 0 ? (
-              <Empty onAsk={(question) => send(question, "en", "explain")} />
+              <Empty onAsk={(question) => send(question, "en", "explain", "concise")} />
             ) : (
               turns.map((turn) => <MessageTurn key={turn.id} turn={turn} />)
             )}

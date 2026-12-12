@@ -14,7 +14,7 @@ Adding one means a sibling file in `apps/server/src/channels/`, not a new deploy
 | Channel | Identity | Renders | Mounted at |
 |---|---|---|---|
 | web | Ilmi session cookie | Source cards in `apps/web` | `/v1/ask` |
-| telegram | Webhook secret + Telegram user id → `tg:<id>` | Plain text, in `telegram.ts` | `/channels/telegram/webhook` |
+| telegram | Webhook secret + Telegram user id → `tg:<id>` | Telegram HTML, in `telegram.ts` | `/channels/telegram/webhook` |
 | muslimtube | Service key + `X-Ilmi-Subject` | **Nothing** — Muslim Tube renders | `/channels/muslimtube` |
 
 ## Muslim Tube
@@ -72,12 +72,23 @@ Ilmi ──▶ api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/sendMessage   (the answe
 | `TELEGRAM_CHANNEL_DAILY_TOKENS` | All Telegram users together per UTC day, default 3,000,000 |
 
 Private chats only. Commands: `/sources` (live per-book counts from `librarySummary`, never hardcoded), `/new`, `/lang en|ur|ar` (opens a new conversation in that language;
-the choice lives on the conversation row), `/usage`, `/help`. The current conversation is the
-subject's most recently updated one.
+the choice lives on the conversation row), `/usage`, `/help`, and `/concise` / `/detailed`. Alone,
+the depth command is remembered on the conversation (nullable `conversations.depth`, migration
+0007); followed by a question it applies to that question only. The current conversation is the
+subject's most recently updated one. Follow-ups work: the last turns are sent as context
+([[retrieval]]).
 
-Rendering is plain text, never `parse_mode`: sources numbered to match the `[n]` markers, no bare
-grade when `gradeAssessed` is false, tafsir with edition, author and review state, the not-a-fatwa
-line always. Long answers split at paragraph boundaries under Telegram's 4,096 limit.
+Rendering is `parse_mode: HTML`. `& < >` are escaped first and the only tag produced is `<b>`
+(from `**bold**` and headings). Long answers are split at paragraph boundaries **before**
+conversion, with 3,500 characters of headroom under Telegram's 4,096 limit, because conversion
+only adds length. A part Telegram refuses is resent as plain text rather than lost. Shape of a
+reply: a first-line label ("Answered from N verified hadith", "General answer, not from Ilmi's
+verified sources", "No verified source found"; none for `chat`), the answer, a "References" list
+built from the citations (numbered to match `[n]`, no bare grade when `gradeAssessed` is false,
+tafsir with edition, author and review state), and the not-a-fatwa disclaimer on everything except
+`chat` replies. The typing indicator is refreshed every 4.5 seconds while the answer is produced.
+A model-account 402 / out-of-credits error gets a clear "model account needs topping up" message
+instead of a generic failure.
 
 ### Turning it on
 
