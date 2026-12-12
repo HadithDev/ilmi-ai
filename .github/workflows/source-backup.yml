@@ -40,7 +40,8 @@ jobs:
           BUCKET: hadith-dr-backups-307299358414
         run: |
           set -euo pipefail
-          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' --tags
+          # No git fetch here: checkout (fetch-depth 0) already pulled every branch and tag,
+          # and persist-credentials: false leaves no auth for a second fetch on a private repo.
           git archive --format=zip --prefix="$REPO/" -o "$RUNNER_TEMP/$REPO.zip" HEAD
           git bundle create "$RUNNER_TEMP/$REPO.bundle" --all
           git bundle verify "$RUNNER_TEMP/$REPO.bundle" >/dev/null
