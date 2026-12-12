@@ -1,0 +1,49 @@
+# Weekly source-code backup to the disaster-recovery bucket.
+# Uploads a plain zip of main and a git bundle (full history, all branches) to
+# s3://hadith-dr-backups-307299358414/source/latest/<repo>.{zip,bundle}.
+# The Sunday backup task puts these into the downloadable weekly zip.
+# Auth is GitHub OIDC -> IAM role hadith-backup-github (PutObject on source/* only); no stored keys.
+name: source-backup
+
+on:
+  schedule:
+    - cron: "0 20 * * 6"   # Saturday 20:00 UTC (Sunday 00:00 Dubai), before the Sunday 03:00 Dubai backup
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: source-backup
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/hadith-backup-github
+          aws-region: us-east-2
+
+      - name: Package and upload
+        env:
+          REPO: ${{ github.event.repository.name }}
+          BUCKET: hadith-dr-backups-307299358414
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' --tags
+          git archive --format=zip --prefix="$REPO/" -o "$RUNNER_TEMP/$REPO.zip" HEAD
+          git bundle create "$RUNNER_TEMP/$REPO.bundle" --all
+          git bundle verify "$RUNNER_TEMP/$REPO.bundle" >/dev/null
+          aws s3 cp --only-show-errors "$RUNNER_TEMP/$REPO.zip"    "s3://$BUCKET/source/latest/$REPO.zip"
+          aws s3 cp --only-show-errors "$RUNNER_TEMP/$REPO.bundle" "s3://$BUCKET/source/latest/$REPO.bundle"
+          ls -lh "$RUNNER_TEMP/$REPO".*
