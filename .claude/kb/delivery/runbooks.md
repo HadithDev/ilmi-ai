@@ -144,6 +144,12 @@ gh workflow run compare-models.yml -f mode=compare \
 
 Or Actions, "Compare models", Run workflow. Blank candidate inputs keep Claude for that job.
 
+Without a person at the Actions tab, change `.github/compare-request.json` (same fields: `mode`,
+`route`, `quick`, `reflection`, `generation`) and merge it to `main`: a push touching that file
+starts the workflow. This path exists because an automation token cannot call
+`workflow_dispatch` (403 "Resource not accessible by integration"). Model ids are checked against
+`^[A-Za-z0-9._:/-]*$` before use.
+
 | `mode` | Prints | Cost |
 |---|---|---|
 | `list` | OpenRouter's catalogue for Claude, DeepSeek, Kimi, GLM, Qwen, Gemini Flash and Mistral: exact ids, prices, structured-output support. Use it to pick ids and to check the unverified price claims | free |

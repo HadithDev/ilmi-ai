@@ -13,7 +13,15 @@ name: Compare models
 # Read-only against the database: nothing is persisted. It uses the live
 # ilmi-server task definition, so it sees the same secrets and network the
 # service does, with only the command and the candidate models overridden.
+#
+# Two ways to start it: "Run workflow" in the Actions tab, or a commit to main
+# that changes .github/compare-request.json (same fields as the inputs). The
+# second exists because automation tokens cannot dispatch workflows; it still
+# needs a reviewed merge to main, like any deploy.
 on:
+  push:
+    branches: [main]
+    paths: ['.github/compare-request.json']
   workflow_dispatch:
     inputs:
       mode:
@@ -55,18 +63,48 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/compare-request.json
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve inputs
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_MODE: ${{ inputs.mode }}
+          IN_ROUTE: ${{ inputs.route }}
+          IN_QUICK: ${{ inputs.quick }}
+          IN_REFLECTION: ${{ inputs.reflection }}
+          IN_GENERATION: ${{ inputs.generation }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            f=.github/compare-request.json
+            MODE=$(jq -r '.mode // "list"' "$f")
+            ROUTE=$(jq -r '.route // ""' "$f")
+            QUICK=$(jq -r '.quick // ""' "$f")
+            REFLECTION=$(jq -r '.reflection // ""' "$f")
+            GENERATION=$(jq -r '.generation // ""' "$f")
+          else
+            MODE=$IN_MODE ROUTE=$IN_ROUTE QUICK=$IN_QUICK
+            REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION
+          fi
+          case "$MODE" in list|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
+          # Values go into GITHUB_ENV, so a newline would inject a variable.
+          for v in "$ROUTE" "$QUICK" "$REFLECTION" "$GENERATION"; do
+            [[ "$v" =~ ^[A-Za-z0-9._:/-]*$ ]] || { echo "bad model id: $v"; exit 1; }
+          done
+          {
+            echo "MODE=$MODE"; echo "ROUTE=$ROUTE"; echo "QUICK=$QUICK"
+            echo "REFLECTION=$REFLECTION"; echo "GENERATION=$GENERATION"
+          } >> "$GITHUB_ENV"
+
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Run the comparison task
-        env:
-          MODE: ${{ inputs.mode }}
-          ROUTE: ${{ inputs.route }}
-          QUICK: ${{ inputs.quick }}
-          REFLECTION: ${{ inputs.reflection }}
-          GENERATION: ${{ inputs.generation }}
         run: |
           set -euo pipefail
           # Built with jq rather than interpolated, so a model id can never
