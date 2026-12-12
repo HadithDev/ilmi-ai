@@ -82,6 +82,9 @@ export interface EvidenceExpander {
     seeds: readonly RetrievedHadith[],
     alreadyTried: readonly string[],
     onUsage?: (usage: TokenUsage) => void,
+    /** Narrower than the expander's own settings, for a second look that
+     *  should stay cheap: one round, no traversal. */
+    options?: { maxRounds?: number; traverse?: boolean },
   ): Promise<RetrievalResult>;
 }
 
@@ -90,13 +93,14 @@ export function createEvidenceExpander(deps: AgenticRetrieverDeps): EvidenceExpa
   const traversalLimit = deps.traversalLimit ?? DEFAULT_TRAVERSAL_LIMIT;
 
   return {
-    async expand(query, seeds, alreadyTried, onUsage) {
+    async expand(query, seeds, alreadyTried, onUsage, options) {
+      const rounds = Math.min(options?.maxRounds ?? maxRounds, maxRounds);
       const found = new Map<string, RetrievedHadith>();
       const steps: RetrievalResult["steps"] = [];
       const queriesTried: string[] = [...alreadyTried];
       for (const h of seeds) found.set(h.hadithId, h);
 
-      for (let round = 0; round < maxRounds; round += 1) {
+      for (let round = 0; round < rounds; round += 1) {
         const gap = await nextQuery(deps.llm, query.question, [...found.values()], queriesTried, onUsage);
         // `null` means the model judged the evidence adequate. Trusting it to
         // stop is what keeps the common case to one search; the cap is for
@@ -123,7 +127,7 @@ export function createEvidenceExpander(deps: AgenticRetrieverDeps): EvidenceExpa
       // Traversal last, over everything the searches found. Doing it per
       // round would expand from narrations later rounds might displace, and
       // would multiply the same siblings three times over.
-      const expanded = await traverse(deps.db, [...found.values()], traversalLimit);
+      const expanded = options?.traverse === false ? [] : await traverse(deps.db, [...found.values()], traversalLimit);
       for (const { hadith, why } of expanded) {
         if (found.has(hadith.hadithId)) continue;
         found.set(hadith.hadithId, hadith);

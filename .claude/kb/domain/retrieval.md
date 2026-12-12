@@ -19,8 +19,8 @@ message + last 6 turns
   ├─ router (Haiku, job `route`)  → route, standalone question, up to 3 phrasings, depth
   └─ raw question searched speculatively, in parallel (used only if route = evidence)
 
-route = chat      Haiku (`quick`), live library description. No search, no judge.
-route = general   Opus under GENERAL_RULES. No search. Labelled as not from verified sources.
+route = chat      `quick` model (Haiku by default), live library description. No search, no judge.
+route = general   the writer (Opus by default) under GENERAL_RULES. No search. Labelled as not from verified sources.
 route = evidence  search standalone question + up to 3 phrasings in parallel
                   → merge round-robin (scores from different queries are not comparable)
                   → judge sufficiency → write → validate citations
@@ -36,6 +36,10 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
   | concise | 5 | 1,500 | none | never |
   | detailed | 10 | 6,000 | medium | gap-driven rounds + kitab/narrator traversal (`createEvidenceExpander`, `retrieval/agentic.ts`) |
 
+- **Second look on `partial`.** A **concise** evidence answer the judge calls `partial` gets one
+  planned extra search (the search planner, no kitab/narrator traversal) and is judged again if the
+  search found any hadith not already held. Not on `none`: there the first search found nothing
+  relevant and a second is unlikely to. Detailed answers already take gap-driven rounds.
 - **`RETRIEVAL_ROUNDS`** is the number of extra rounds a **detailed** answer gets; `0` means the
   default of 1. It used to mean "extra rounds for every answer, 0 = single shot", and the live task
   template still sets 2. Concise never takes extra rounds whatever it says.
@@ -46,6 +50,28 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
   clipped. It resolves "it" in a follow-up and is labelled context, never a source.
 - Traversal in the detailed path is built on the narrations table, not a graph ([[adr-012-retire-the-graph]]).
   Qur'an and tafsir are still not searched ([[known-issues]]).
+
+## Models per step
+
+Why: [[adr-018-open-models-per-job]]. Each job has a Claude default and an optional OpenRouter
+override. **As of 2026-12-12 no override is set anywhere and every default is Claude**; the move to
+open models waits for the side-by-side comparison ([[runbooks]]).
+
+| Job | Default | Env override | What it does |
+|---|---|---|---|
+| `route` | Haiku 4.5 | `MODEL_ROUTE` | Picks chat / general / evidence, rewrites the question, sets depth. Structured output, so an override is sent `require_parameters` |
+| `quick` | Haiku 4.5 | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
+| `reflection` | Haiku 4.5 | `MODEL_REFLECTION` | The sufficiency judge and the search planner |
+| `generation` | Opus 5.5 | `MODEL_GENERATION` | The answer writer, evidence and general |
+
+- Unset means the default. An override that fails (any error except HTTP 402) is retried once on the
+  job's Claude default and logged as a warning, "model override failed, using default". Streams fall
+  back only before the first byte.
+- For an override, `reasoning: {enabled: false}` is sent when the agent asks for no thinking
+  (concise), because open hybrid models think by default.
+- Open-model answers get the quotation check ([[guardrails]]). It runs on every evidence answer, not
+  only overridden ones.
+- Open-model quality, in particular for Urdu and Arabic, is **not measured** ([[known-issues]]).
 
 Retrieval determines answer quality. Generation cannot recover from evidence that was never
 retrieved, which is why the eval harness measures **this interface directly** rather than going

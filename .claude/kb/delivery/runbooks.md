@@ -1,6 +1,6 @@
 ---
 title: Runbooks
-updated: 2026-11-15
+updated: 2026-12-12
 ---
 
 # Runbooks
@@ -111,3 +111,31 @@ The password is generated and printed once. `ILMI_PASSWORD` sets your own (16 ch
 `ILMI_RESET=1` rotates an existing account's, which is opt-in because the interface has **no
 password-change route** — without it a generated password is permanent. A reset leaves existing
 sessions valid: sessions are rows, not derived from the password.
+
+## Compare models side by side
+
+Run before changing any `MODEL_*` default ([[adr-018-open-models-per-job]]). The workflow
+`.github/workflows/compare-models.yml` (`workflow_dispatch`) runs `dist/compare-models.js`, built
+into the image by `infra/docker/Dockerfile`, as a **one-off ECS task** on the live `ilmi-server` task
+definition with only the command and the candidate models overridden, so it sees the same secrets,
+network and corpus as the service. It then prints the task's CloudWatch log stream into the Actions
+log. Read-only against the database; nothing is persisted. `compare` spends model credit.
+
+```
+gh workflow run compare-models.yml -f mode=list
+gh workflow run compare-models.yml -f mode=compare \
+  -f generation=<id> -f route=<id> -f quick=<id> -f reflection=<id>
+```
+
+Or Actions, "Compare models", Run workflow. Blank candidate inputs keep Claude for that job.
+
+| `mode` | Prints | Cost |
+|---|---|---|
+| `list` | OpenRouter's catalogue for Claude, DeepSeek, Kimi, GLM, Qwen, Gemini Flash and Mistral: exact ids, prices, structured-output support. Use it to pick ids and to check the unverified price claims | free |
+| `compare` | 30 questions (6 chat, 6 general, 18 evidence including Urdu and Arabic, 4 detailed) through the full agent on the Claude defaults and again on the candidates. Each answer, then a summary: cost per answer (priced per model from the catalogue), latency, routing accuracy against the expected route, answers with unverified quotes, errors, cost by job | about 60 answers |
+
+How to read it: routing accuracy and quote failures decide whether a candidate is safe; cost and
+latency decide whether it is worth it; the printed answers, read by a person who reads Urdu and
+Arabic, decide quality, which the summary cannot. The expected routes are the first labelled routing
+set we have and are small ([[known-issues]]). Concurrency group `compare-models`, so two runs queue.
+Not built: storing results, or a baseline to diff against.

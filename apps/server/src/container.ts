@@ -39,7 +39,13 @@ export interface Container {
   shutdown(): Promise<void>;
 }
 
-export function createContainer(env: Env): Container {
+export interface ContainerOptions {
+  /** Wraps the model client, e.g. to meter usage per job in the model
+   *  comparison (`ops/compare-models.ts`). */
+  wrapLlm?: (llm: LlmClient) => LlmClient;
+}
+
+export function createContainer(env: Env, options: ContainerOptions = {}): Container {
   const { db, close: closeDb } = createDb({ url: env.DATABASE_URL });
 
 
@@ -48,12 +54,14 @@ export function createContainer(env: Env): Container {
   // OPENROUTER_API_KEY sat in the secret read by nothing — the kind of gap a
   // passing unit test does not catch, because the adapter worked fine in
   // isolation and simply had no caller.
-  const llm = createModelClient({
+  const baseLlm = createModelClient({
     provider: env.LLM_PROVIDER,
     openrouterApiKey: env.OPENROUTER_API_KEY,
     ...(env.ANTHROPIC_API_KEY ? { anthropicApiKey: env.ANTHROPIC_API_KEY } : {}),
     appName: "Ilmi AI",
+    models: modelOverrides(env),
   });
+  const llm = options.wrapLlm ? options.wrapLlm(baseLlm) : baseLlm;
 
   // The SAME model that produced the stored vectors. A different one shares
   // no space with them and cosine distance between the two is meaningless —
@@ -150,4 +158,14 @@ function describeLibrary(db: Database): () => Promise<string> {
     cached = { text, at: Date.now() };
     return text;
   };
+}
+
+/** The `MODEL_<JOB>` overrides that are set, keyed by job. */
+export function modelOverrides(env: Pick<Env, "MODEL_ROUTE" | "MODEL_QUICK" | "MODEL_REFLECTION" | "MODEL_GENERATION">) {
+  const out: Partial<Record<"route" | "quick" | "reflection" | "generation", string>> = {};
+  if (env.MODEL_ROUTE) out.route = env.MODEL_ROUTE;
+  if (env.MODEL_QUICK) out.quick = env.MODEL_QUICK;
+  if (env.MODEL_REFLECTION) out.reflection = env.MODEL_REFLECTION;
+  if (env.MODEL_GENERATION) out.generation = env.MODEL_GENERATION;
+  return out;
 }

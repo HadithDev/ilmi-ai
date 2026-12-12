@@ -44,7 +44,7 @@ does not serve the current phase does not go in.
 |---|---|
 | [[local-dev]] | Getting it running, and seeding from production |
 | [[ci-security-gates]] | What must pass before a deploy, the baselines, and what to do when it fails |
-| [[runbooks]] | Sync a book · rebuild the graph · force a re-derivation · diagnose empty retrieval |
+| [[runbooks]] | Sync a book · rebuild the graph · force a re-derivation · diagnose empty retrieval · compare models |
 
 ## Quality
 
@@ -76,6 +76,7 @@ does not serve the current phase does not go in.
 | [[adr-015-telegram-public-bot]] | Telegram is a public bot: per-user allowance plus a channel ceiling, private chats, answered out of band |
 | [[adr-016-open-source-ci-security-gates]] | Open-source scanners gate every deploy; no paid GitHub Advanced Security |
 | [[adr-017-route-before-retrieving]] | A Haiku router picks chat / general / evidence before any search; depth is concise or detailed |
+| [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison, Claude as fallback |
 
 ## Related
 

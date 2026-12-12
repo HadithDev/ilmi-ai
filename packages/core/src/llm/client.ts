@@ -32,6 +32,12 @@ export interface LlmRequest {
   /** Lower than the job's cap, never higher. See `JOB_CONFIG.generation`. */
   maxTokens?: number;
   /**
+   * Ignore any per-job model override and use the Claude default. Used to
+   * rewrite an answer whose quotations did not check out — see
+   * `unverifiedQuotes` in agent.ts. A client with no overrides ignores it.
+   */
+  preferDefault?: boolean;
+  /**
    * Force the response into a shape.
    *
    * Without this the model free-forms JSON and gets it partly right — which is
