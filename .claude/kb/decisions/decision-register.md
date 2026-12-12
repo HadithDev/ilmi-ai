@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-11-18
+updated: 2026-12-12
 ---
 
 # Decision register
@@ -24,6 +24,7 @@ advocacy, not a decision record.
 | **Retire Neo4j entirely** | One index must serve hadith AND books, or cross-corpus ranking cannot be fused honestly. What was left in the graph — narrations, the version ledger, the work queue — is relational | Multi-hop isnad analysis; the Verse and Tafsir corpora have no projection at all | [[adr-012-retire-the-graph]] |
 | **Channels own their users; Ilmi stores an opaque subject** | Mirroring Muslim Tube's accounts makes Ilmi hold a directory it has no reason to hold; federation costs key distribution to defend against a threat the service credential does not change | Knowing who asked; cross-channel identity; a namespace enforced by anything but the adapter | [[adr-013-external-channel-subjects]] |
 | **The daily allowance is counted in tokens, from the messages table** | A question is not a unit of cost, and a count kept in a process resets on deploy and never saw the bill | Exactness at the boundary — the last answer of the day can overshoot by one; a SUM in the hot path | [[adr-014-token-allowance]] |
+| **The Telegram bot is private by allow-list and answers out of band** | A bot is public by construction and every answer is paid; Telegram retries slow webhooks | A public bot; groups; exactly-once delivery across tasks | [[adr-015-telegram-private-bot]] |
 
 ## Open questions, not yet decided
 

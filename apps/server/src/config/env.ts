@@ -134,6 +134,32 @@ const EnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().optional(),
 
   /**
+   * The `secret_token` given to Telegram's `setWebhook`, echoed back on every
+   * webhook call. Absent means the webhook answers 401 to everything.
+   *
+   * Separate from the bot token because Telegram only accepts
+   * `[A-Za-z0-9_-]{1,256}` here and the bot token contains a colon — so the
+   * bot token cannot be used, and this is validated at boot rather than
+   * discovered when `setWebhook` refuses it.
+   */
+  TELEGRAM_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,256}$/, "Telegram accepts only A-Z, a-z, 0-9, _ and -")
+    .optional(),
+
+  /**
+   * Telegram user ids allowed to ask, comma-separated. Empty means nobody.
+   *
+   * Anyone can find a bot and message it, and every answer costs tokens, so
+   * the default is closed. A refused user is told their id, which is how the
+   * operator finds their own.
+   */
+  TELEGRAM_ALLOWED_USERS: z.string().optional(),
+
+  /** Daily token allowance per Telegram user. Same ledger and reasoning as Muslim Tube's. */
+  TELEGRAM_DAILY_TOKENS: z.coerce.number().int().positive().default(60_000),
+
+  /**
    * Shared secret Muslim Tube presents on every server-to-server call.
    *
    * Optional, and absent means the channel is off: `/channels/muslimtube/*`

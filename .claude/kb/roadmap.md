@@ -86,6 +86,7 @@ from questions people actually asked.
 | ~~**M2**~~ | ~~`channels/muslimtube.ts` + `external_subject`~~ — **done** | ✅ Service key + `X-Ilmi-Subject`. Ask, stream, history, feedback, status. [[channels]] |
 | ~~**M3**~~ | ~~Daily token allowance~~ — **done** | ✅ Usage reported by both adapters, stored per message, summed since UTC midnight. 429 carries the numbers. [[adr-014-token-allowance]] |
 | **M4** | Deploy: `MUSLIMTUBE_CHANNEL_KEY` in Secrets Manager, migration 0005 applied, Muslim Tube's `ILMI_ACCESS` switched on | A Muslim Tube user can ask a question and read their own history back |
+| ~~**M5**~~ | ~~Telegram as a private channel~~ — **done 2026-12-12** | ✅ Allow-listed users, private chats, answered out of band through the Bot API. Not deployed: needs the two secrets and `setWebhook`. [[adr-015-telegram-private-bot]] |
 
 **M3 has an unkept promise in it.** The refusal tells a user to upgrade, and there is nothing to
 upgrade to. That is the operator's call, not an engineering one — it is in the open questions in

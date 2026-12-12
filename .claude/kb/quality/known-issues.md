@@ -150,7 +150,7 @@ Worth considering: have the deploy step diff the checked-in JSON against live an
 current silence is the same shape as every other entry in this file.
 
 ### A declared secret must exist even when the code treats it as optional
-`apps/server/src/config/env.ts:56` has `TELEGRAM_BOT_TOKEN: z.string().optional()`, so the
+`apps/server/src/config/env.ts` has `TELEGRAM_BOT_TOKEN: z.string().optional()`, so the
 application runs happily without it. But while `infra/ecs/ilmi-server.json` *declared* it in
 `secrets`, ECS resolved it before starting the container, and a key absent from
 `ilmi/backend/secrets` failed the task with `ResourceInitializationError` — the application never
