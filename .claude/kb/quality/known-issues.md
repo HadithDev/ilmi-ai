@@ -316,6 +316,11 @@ moment anyone wants to claim one was checked.
 
 ## Low
 
+### The work trail is English-only and summarises the expander
+Step titles in the live trail ([[adr-020-live-work-trail]]) are English whatever the answer
+language, and a detailed answer's extra search rounds appear as one step closed after they all ran,
+not one per round. Fixing the second needs a callback from `createEvidenceExpander`.
+
 ### `Hadiths.reference` is empty corpus-wide
 Citations are synthesised as `collection + conventionalId`. Both parts are real; the string is not
 stored anywhere upstream.

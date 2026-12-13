@@ -101,6 +101,13 @@ why `TafsirEdition` is a **node** and not a string property: a traversal that ca
 attribution cannot satisfy the rule, so the graph makes the rule reachable rather than hoping the
 prompt remembers.
 
+## The work trail shows no raw reasoning
+
+The live trail ([[adr-020-live-work-trail]]) shows what each step did and two purpose-written
+sentences (the router's reason, the judge's verdict). It never streams a model's raw reasoning:
+reasoning can recall a hadith or a verse from memory, and anything on screen under Ilmi's name is
+read as Ilmi's claim. The judge's sentence is told never to state a ruling.
+
 ## Related
 
 [[retrieval]] · [[knowledge-graph]] · [[adr-005-epistemic-typing]] · [[evaluation]]

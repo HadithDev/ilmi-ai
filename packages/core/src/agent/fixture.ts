@@ -110,6 +110,9 @@ function build(request: AskRequest, conversationId: string): AskResponse {
     // Genuinely zero: no model was called. Reporting a plausible figure here
     // would make a fixture run spend a real user's daily allowance.
     usage: { inputTokens: 0, outputTokens: 0 },
+    // Empty on purpose: no step ran, and a made-up trail is exactly the
+    // canned "thinking" adr-020 rules out.
+    trail: [],
   };
 }
 

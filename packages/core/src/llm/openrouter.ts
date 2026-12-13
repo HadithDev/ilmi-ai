@@ -196,14 +196,18 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
     const model = req.preferDefault ? defaultModelFor(req.job) : modelFor(req.job);
     const fallback = defaultModelFor(req.job);
     try {
-      return await attempt(model);
+      const result = await attempt(model);
+      req.onModel?.(model);
+      return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (model === fallback || /HTTP 402/.test(message)) throw error;
       console.warn(
         JSON.stringify({ level: "warn", message: "model override failed, using default", job: req.job, model, fallback, error: message.slice(0, 300) }),
       );
-      return attempt(fallback);
+      const result = await attempt(fallback);
+      req.onModel?.(fallback);
+      return result;
     }
   }
 

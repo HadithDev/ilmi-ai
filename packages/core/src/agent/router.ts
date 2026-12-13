@@ -42,6 +42,12 @@ export interface RouteDecision {
   standalone: string;
   /** Up to three search phrasings in the vocabulary the sources use. */
   queries: string[];
+  /** The router's own one-sentence reason for the route, shown in the work
+   *  trail. Empty when the model gave none. */
+  reason: string;
+  /** True when no usable decision came back and `evidence` was assumed. The
+   *  trail says so rather than presenting a default as a judgement. */
+  fellBack: boolean;
 }
 
 const RouterOutput = z.object({
@@ -49,6 +55,8 @@ const RouterOutput = z.object({
   depth: z.enum(["concise", "detailed", "as_asked"]),
   standalone: z.string(),
   queries: z.array(z.string()),
+  // Optional on read so a provider that drops it still yields a decision.
+  reason: z.string().optional(),
 });
 
 /**
@@ -58,12 +66,13 @@ const RouterOutput = z.object({
 const ROUTER_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["route", "depth", "standalone", "queries"],
+  required: ["route", "depth", "standalone", "queries", "reason"],
   properties: {
     route: { type: "string", enum: ["chat", "general", "evidence"] },
     depth: { type: "string", enum: ["concise", "detailed", "as_asked"] },
     standalone: { type: "string" },
     queries: { type: "array", items: { type: "string" } },
+    reason: { type: "string" },
   },
 } as const;
 
@@ -114,6 +123,12 @@ queries
   eating by mistake breaks a fast is asking about forgetfulness while fasting.
   Include the Arabic term in Latin letters where there is one (wudu, niyyah,
   riba). For chat and general, an empty list.
+
+reason
+  One short sentence in plain English saying why you chose this route, as the
+  reader will see it in the list of what Ilmi did ("This asks what the hadith
+  say about missed fasts, so it needs the sources."). Describe the message;
+  never answer it, and never state what Islam teaches.
 `.trim();
 
 export async function route(
@@ -121,8 +136,16 @@ export async function route(
   question: string,
   history: readonly Turn[],
   meter: { record: (u: TokenUsage) => void },
+  onModel?: (model: string) => void,
 ): Promise<RouteDecision> {
-  const fallback: RouteDecision = { route: "evidence", depth: null, standalone: question, queries: [] };
+  const fallback: RouteDecision = {
+    route: "evidence",
+    depth: null,
+    standalone: question,
+    queries: [],
+    reason: "",
+    fellBack: true,
+  };
 
   try {
     const recent = history.slice(-ROUTER_HISTORY_TURNS);
@@ -138,6 +161,7 @@ export async function route(
       messages: [{ role: "user", content: `${context}Message: ${question}` }],
       responseSchema: { name: "route", schema: ROUTER_JSON_SCHEMA as unknown as Record<string, unknown> },
       onUsage: meter.record,
+      ...(onModel ? { onModel } : {}),
     });
 
     return parseDecision(reply, question) ?? fallback;
@@ -167,7 +191,7 @@ export function parseDecision(reply: string, question: string): RouteDecision | 
   const parsed = RouterOutput.safeParse(json);
   if (!parsed.success) return null;
 
-  const { route, depth, standalone, queries } = parsed.data;
+  const { route, depth, standalone, queries, reason } = parsed.data;
   const cleaned = [...new Set(queries.map((q) => q.trim()).filter(Boolean))].slice(0, MAX_QUERIES);
 
   return {
@@ -176,6 +200,8 @@ export function parseDecision(reply: string, question: string): RouteDecision | 
     standalone: standalone.trim() || question,
     // A chat or general route never searches, so phrasings for it are noise.
     queries: route === "evidence" ? cleaned : [],
+    reason: (reason ?? "").trim().slice(0, 300),
+    fellBack: false,
   };
 }
 

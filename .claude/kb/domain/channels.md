@@ -1,6 +1,6 @@
 ---
 title: Channels — how another product asks Ilmi a question
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Channels
@@ -49,6 +49,10 @@ grade was never assessed never shows a grade, and tafsir always names its author
 | `POST /ask` · `POST /ask/stream` | Allowance checked **before** the stream opens, so a refusal is an HTTP status rather than an SSE frame the composer is already reading |
 | `GET`/`DELETE /conversations[/:id]` | Scoped by `ownedBy`, the same predicate the web routes use |
 | `POST /feedback` | Targets the newest assistant message in an owned conversation |
+
+The stream carries `step` events (the live work trail) and `GET /conversations/:id` returns each
+message's stored `trail`; Muslim Tube's API passes both through untouched and its Ask screen renders
+them — see [[adr-020-live-work-trail]].
 
 `/v1/library` is called directly and is public to everyone — see [[library]].
 

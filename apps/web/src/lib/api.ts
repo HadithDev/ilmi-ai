@@ -7,7 +7,7 @@
  * TypeScript.
  */
 
-import type { AskRequest, AskStreamEvent, Citation, LibraryResponse } from "@ilmi/contracts";
+import type { AgentStep, AskRequest, AskStreamEvent, Citation, LibraryResponse } from "@ilmi/contracts";
 
 /** Relative in development (Vite proxies /v1) and in production (same origin
  *  behind the load balancer), so no environment branching is needed. */
@@ -92,6 +92,8 @@ export interface StoredMessage {
   citations: Citation[] | null;
   traversal: Array<{ from: string; edge: string; to: string; status: string }> | null;
   sufficiency: string | null;
+  /** Null for answers from before the trail was stored. */
+  trail: AgentStep[] | null;
   createdAt: string;
 }
 
