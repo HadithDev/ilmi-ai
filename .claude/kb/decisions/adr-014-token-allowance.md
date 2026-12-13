@@ -47,7 +47,9 @@ cache.
 **Checked before answering, charged after.** The cost of a question is not known until it has been
 answered.
 
-**Ilmi owns the limit, not the channel.** `MUSLIMTUBE_DAILY_TOKENS`, default 60,000. Exceeding it is
+**Ilmi owns the limit, not the channel.** `MUSLIMTUBE_DAILY_TOKENS`, default 400,000 (opened at
+60,000; raised 2026-12-13, because a dozen answers a day stops a reader while they are still
+working out what Ilmi is for). Exceeding it is
 a 429 carrying `limit`, `used`, `resetsAt` and `upgradeable: true`, so the channel renders the
 refusal without inventing numbers.
 

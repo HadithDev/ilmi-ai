@@ -206,11 +206,14 @@ const EnvSchema = z.object({
    * situation with six narrations retrieved differ by more than an order of
    * magnitude, and an allowance counted in questions charges them the same.
    *
-   * 60,000 is roughly a dozen `explain` answers at today's prompt sizes —
-   * measured against the fixture corpus, so treat it as an opening position
-   * to revise once real traffic exists rather than a tuned number.
+   * 400,000 is roughly eighty `explain` answers at today's prompt sizes,
+   * measured against the fixture corpus. It opened at 60,000 and was raised
+   * on 2026-12-13: a dozen answers a day is a limit a reader meets while
+   * still working out what the thing is for, and the first allowance anyone
+   * notices should not be the one that stops them. It is a product decision,
+   * not a measured ceiling — revise it against real traffic and real spend.
    */
-  MUSLIMTUBE_DAILY_TOKENS: z.coerce.number().int().positive().default(60_000),
+  MUSLIMTUBE_DAILY_TOKENS: z.coerce.number().int().positive().default(400_000),
 });
 
 /**

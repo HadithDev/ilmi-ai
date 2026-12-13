@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import {
+  detectLanguage,
   EpistemicRung,
   Grade,
   HadithId,
@@ -78,16 +79,32 @@ export const AnswerRoute = z.enum([
 ]);
 export type AnswerRoute = z.infer<typeof AnswerRoute>;
 
-export const AskRequest = z.object({
-  question: z.string().min(1).max(4000),
-  /** Language to answer in. Quoted hadith text always uses the verified
-   *  translation; only the surrounding prose is generated in this language. */
-  language: Language,
-  mode: AnswerMode.default("explain"),
-  depth: AnswerDepth.default("concise"),
-  /** Continues an existing thread. Absent starts a new one. */
-  conversationId: z.string().uuid().optional(),
-});
+export const AskRequest = z
+  .object({
+    question: z.string().min(1).max(4000),
+    /**
+     * Language to answer in. Quoted hadith text always uses the verified
+     * translation; only the surrounding prose is generated in this language.
+     *
+     * **Optional, and usually omitted.** A channel that has no reason to know
+     * better should leave it out and let the question settle it: someone who
+     * writes in Urdu is asking to be answered in Urdu, and making them say so
+     * in a picker is asking them to repeat themselves. Telegram sets it
+     * because `/lang` is a standing preference a reader set on purpose.
+     */
+    language: Language.optional(),
+    mode: AnswerMode.default("explain"),
+    depth: AnswerDepth.default("concise"),
+    /** Continues an existing thread. Absent starts a new one. */
+    conversationId: z.string().uuid().optional(),
+  })
+  // Resolved here rather than in each channel so every caller gets the same
+  // answer, and so everything downstream still receives a definite language
+  // instead of having to decide for itself what `undefined` means.
+  .transform((request) => ({
+    ...request,
+    language: request.language ?? detectLanguage(request.question),
+  }));
 export type AskRequest = z.infer<typeof AskRequest>;
 
 /* ────────────────────────────────────────────────────────────────────────────
