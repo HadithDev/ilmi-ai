@@ -1,6 +1,6 @@
 ---
 title: High-level system diagram
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # High-level system diagram
@@ -30,9 +30,9 @@ flowchart TB
     EMBED["embedding provider<br/>bge-m3 · 1024-dim"]
     QD[("Qdrant<br/>4 collections, one per kind<br/>derived · host path · no backup")]
     SERVER["apps/server<br/>Bun + Hono"]
-    ROUTER["router (Haiku)<br/>chat · general · evidence"]
+    ROUTER["router (GLM 5.3 Flash)<br/>chat · general · evidence"]
     RETRIEVE["retriever<br/>embed once · RRF · gate · hydrate · rerank"]
-    WRITER["writer<br/>judge · write · quote check · citation check"]
+    WRITER["judge (DeepSeek V4.1 Flash)<br/>writer (GLM 5.4)<br/>quote check · citation check"]
 
     Q --> INGEST --> PG
     PG --> ENRICH --> EMBED --> QD
