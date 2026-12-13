@@ -95,6 +95,7 @@ export async function persist(
       outputTokens: response.usage.outputTokens,
       citations: response.citations,
       traversal: response.traversal,
+      trail: response.trail,
       sufficiency: response.sufficiency,
       mode: response.mode,
     },

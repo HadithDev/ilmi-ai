@@ -39,6 +39,7 @@ import type {
   RetrievedHadith,
 } from "../retrieval/index.ts";
 import { route, type RouteDecision, type Turn } from "./router.ts";
+import { createLiveQueue, createTrail, type StepHandle, type Trail } from "./trail.ts";
 import {
   CHAT_RULES,
   DEPTH_INSTRUCTIONS,
@@ -98,6 +99,8 @@ interface Plan {
    *  nothing was cited, which also switches the check off. */
   sourceText: string;
   llmRequest: LlmRequest;
+  /** How many narrations the writer was given, for the trail. */
+  sourceCount: number;
 }
 
 type Meter = { record: (u: TokenUsage) => void };
@@ -114,7 +117,7 @@ export function createAgent(deps: AgentDeps): Agent {
     request: AskRequest,
     conversationId: string,
     meter: Meter,
-    onStage: (stage: string) => void,
+    trail: Trail,
   ): Promise<Plan> {
     const history = deps.history ? await deps.history(conversationId).catch(() => []) : [];
 
@@ -129,9 +132,19 @@ export function createAgent(deps: AgentDeps): Agent {
       }),
     );
 
-    const decision = await route(deps.llm, request.question, history, meter);
+    const routing = trail.start(
+      "route",
+      "Reading the question",
+      history.length > 0 ? [`Reading it with the last ${Math.min(history.length, 4)} messages of this conversation`] : [],
+    );
+    const decision = await route(deps.llm, request.question, history, meter, (m) => routing.model(m));
     const depth = decision.depth ?? request.depth;
     const budget = DEPTH_BUDGET[depth];
+    routing.done(routeTitle(decision), [
+      decision.reason,
+      decision.standalone.trim() !== request.question.trim() ? `Understood as: “${decision.standalone}”` : "",
+      decision.depth && decision.depth !== request.depth ? `The message asks for a ${decision.depth} answer` : "",
+    ]);
 
     if (decision.route === "chat") {
       const library = deps.library ? await deps.library().catch(() => "") : "";
@@ -175,11 +188,10 @@ export function createAgent(deps: AgentDeps): Agent {
       };
     }
 
-    onStage("searching the corpus");
-    const gathered = await gather(request, decision, depth, speculative, meter);
+    const gathered = await gather(request, decision, depth, speculative, meter, trail);
     let { hadiths, traversal } = gathered;
     let sources = renderSources(hadiths);
-    let sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+    let sufficiency = await judgeStep(trail, deps.llm, decision.standalone, hadiths, sources, meter);
 
     // A concise answer the judge calls partial gets one more look before it
     // settles for "the sources only partly cover this": one planned search,
@@ -188,6 +200,7 @@ export function createAgent(deps: AgentDeps): Agent {
     // nothing relevant at all, and a reworded search of the same corpus
     // rarely changes that, while it always costs a planner call.
     if (sufficiency === "partial" && depth === "concise" && deps.expander) {
+      const looking = trail.start("expand", "Looking again for what the first search missed");
       const second = await deps.expander.expand(
         { question: decision.standalone, language: request.language, limit: budget.evidence },
         hadiths,
@@ -196,11 +209,12 @@ export function createAgent(deps: AgentDeps): Agent {
         { maxRounds: 1, traverse: false },
       );
       const before = new Set(hadiths.map((h) => h.hadithId));
+      closeExpandStep(looking, hadiths, second.hadiths, second.steps);
       if (second.hadiths.some((h) => !before.has(h.hadithId))) {
         hadiths = second.hadiths;
         traversal = [...traversal, ...second.steps];
         sources = renderSources(hadiths);
-        sufficiency = await judge(deps.llm, decision.standalone, hadiths, sources, meter);
+        sufficiency = await judgeStep(trail, deps.llm, decision.standalone, hadiths, sources, meter);
       }
     }
 
@@ -215,6 +229,7 @@ export function createAgent(deps: AgentDeps): Agent {
         sufficiency,
         allowedIds: new Set(),
         sourceText: "",
+        sourceCount: 0,
         llmRequest: {
           job: "quick",
           system: GROUNDING_RULES,
@@ -236,6 +251,7 @@ export function createAgent(deps: AgentDeps): Agent {
       sourceText: normaliseForQuote(
         hadiths.flatMap((h) => [h.text.ar, h.text.en, h.text.ur, h.isnadText]).filter(Boolean).join(" \n "),
       ),
+      sourceCount: hadiths.length,
       llmRequest: {
         job: "generation",
         system: GROUNDING_RULES,
@@ -274,6 +290,7 @@ export function createAgent(deps: AgentDeps): Agent {
     depth: AnswerDepth,
     speculative: Promise<Settled<RetrievalResult>>,
     meter: Meter,
+    trail: Trail,
   ): Promise<{ hadiths: RetrievedHadith[]; traversal: TraversalStep[]; tried: string[] }> {
     const limit = DEPTH_BUDGET[depth].evidence;
     const seen = new Set([request.question.trim().toLowerCase()]);
@@ -286,6 +303,13 @@ export function createAgent(deps: AgentDeps): Agent {
       seen.add(key);
       phrasings.push(q);
     }
+
+    const searched = [request.question, ...phrasings];
+    const searching = trail.start(
+      "search",
+      searched.length === 1 ? "Searching the library" : `Searching the library ${searched.length} ways at once`,
+      searched.map((q) => `“${q}”`),
+    );
 
     const results = await Promise.all([
       speculative,
@@ -300,10 +324,22 @@ export function createAgent(deps: AgentDeps): Agent {
       // surfaces as an error rather than as "no evidence", which would tell
       // the reader the sources are silent when they were never read.
       const failure = results.find((r): r is { ok: false; error: unknown } => !r.ok);
+      searching.fail("The library could not be searched");
       throw failure?.error ?? new Error("retrieval failed");
     }
 
     let hadiths = interleave(lists).slice(0, limit);
+    const failed = results.length - lists.length;
+    searching.done(
+      hadiths.length === 0
+        ? "No narrations matched"
+        : `Found ${hadiths.length} narration${hadiths.length === 1 ? "" : "s"}`,
+      [
+        ...searched.map((q) => `Searched for “${q}”`),
+        failed > 0 ? `${failed} of ${results.length} searches failed; answered from the rest` : "",
+        ...hadiths.map(describeHit),
+      ],
+    );
     let traversal: TraversalStep[] = phrasings.map((q) => ({
       from: request.question,
       edge: `search:${q}`,
@@ -312,12 +348,14 @@ export function createAgent(deps: AgentDeps): Agent {
     }));
 
     if (depth === "detailed" && deps.expander) {
+      const looking = trail.start("expand", "Looking for what the first search missed, and following related narrations");
       const expanded = await deps.expander.expand(
         { question: decision.standalone, language: request.language, limit },
         hadiths,
         [request.question, ...phrasings],
         meter.record,
       );
+      closeExpandStep(looking, hadiths, expanded.hadiths, expanded.steps);
       hadiths = expanded.hadiths;
       traversal = [...traversal, ...expanded.steps];
     }
@@ -338,18 +376,50 @@ export function createAgent(deps: AgentDeps): Agent {
    * If the rewrite also fails, it is kept and logged: it is still grounded
    * apart from the wording, and refusing would leave the reader with nothing.
    */
-  async function verifyQuotes(p: Plan, prose: string): Promise<string> {
+  async function verifyQuotes(p: Plan, prose: string, trail: Trail): Promise<string> {
     if (!p.sourceText) return prose;
+    const checking = trail.start("check", "Checking every quotation against the narrations");
+    const quoted = quotations(prose).length;
     const bad = unverifiedQuotes(prose, p.sourceText);
-    if (bad.length === 0) return prose;
+    if (bad.length === 0) {
+      checking.done(
+        quoted === 0
+          ? "No direct quotations to check"
+          : quoted === 1
+            ? "The quotation matches the narrations word for word"
+            : `All ${quoted} quotations match the narrations word for word`,
+        markerNote(prose, p.allowedIds),
+      );
+      return prose;
+    }
 
     console.warn(JSON.stringify({ level: "warn", message: "answer quoted text not in its sources; rewriting", quotes: bad.slice(0, 3) }));
-    const rewritten = await deps.llm.complete({ ...p.llmRequest, preferDefault: true });
+    const rewritten = await deps.llm.complete({
+      ...p.llmRequest,
+      preferDefault: true,
+      onModel: (m) => checking.model(m),
+    });
     const still = unverifiedQuotes(rewritten, p.sourceText);
+    const found = `${bad.length} of ${quoted} quotation${quoted === 1 ? "" : "s"} did not match the narrations`;
     if (still.length > 0) {
       console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", quotes: still.slice(0, 3) }));
+      checking.done(`${found}; rewrote the answer, and the rewrite still differs in places`, [
+        ...bad.map((q) => `Not in the sources: “${q}”`),
+        ...markerNote(rewritten, p.allowedIds),
+      ]);
+    } else {
+      checking.done(`${found}; rewrote the answer and it now quotes them exactly`, [
+        ...bad.map((q) => `Not in the sources: “${q}”`),
+        ...markerNote(rewritten, p.allowedIds),
+      ]);
     }
     return rewritten;
+  }
+
+  /** Open the writing step and return the request with the model reported to it. */
+  function startWriting(p: Plan, trail: Trail): { step: StepHandle; request: LlmRequest } {
+    const step = trail.start("write", writeTitle(p));
+    return { step, request: { ...p.llmRequest, onModel: (m) => step.model(m) } };
   }
 
   function respond(
@@ -358,6 +428,7 @@ export function createAgent(deps: AgentDeps): Agent {
     p: Plan,
     prose: string,
     usage: TokenUsage,
+    trail: Trail,
   ): AskResponse {
     return {
       conversationId,
@@ -372,6 +443,7 @@ export function createAgent(deps: AgentDeps): Agent {
       sufficiency: p.sufficiency,
       disclaimer: "context-not-fatwa",
       usage,
+      trail: trail.steps(),
     };
   }
 
@@ -381,32 +453,61 @@ export function createAgent(deps: AgentDeps): Agent {
       // model calls too, and a limit that counted only what the reader can
       // see would undercount every question.
       const meter = createUsageMeter();
-      const p = await plan(request, conversationId, meter, () => {});
-      const prose = await verifyQuotes(p, await deps.llm.complete(p.llmRequest));
-      return respond(request, conversationId, p, prose, meter.total);
+      // Recorded here too, though nothing streams: the trail is stored with
+      // the answer, and a channel that cannot stream can still show it after.
+      const trail = createTrail(() => {});
+      const p = await plan(request, conversationId, meter, trail);
+      const writing = startWriting(p, trail);
+      let prose: string;
+      try {
+        prose = await deps.llm.complete(writing.request);
+      } catch (error) {
+        writing.step.fail("Writing the answer failed");
+        throw error;
+      }
+      writing.step.done(wroteTitle(prose));
+      const checked = await verifyQuotes(p, prose, trail);
+      return respond(request, conversationId, p, checked, meter.total, trail);
     },
 
     async *answerStream(request, conversationId): AsyncIterable<AskStreamEvent> {
-      yield { type: "status", stage: "reading the question" };
-
       const meter = createUsageMeter();
-      // Stages raised inside planning are collected and replayed: a generator
-      // cannot yield from inside a callback.
-      const stages: string[] = [];
-      const p = await plan(request, conversationId, meter, (stage) => stages.push(stage));
-      for (const stage of stages) yield { type: "status", stage };
+      // Every step is sent as it starts and as it finishes, while the work is
+      // still happening. A `status` line rides along for clients that predate
+      // `step`. See adr-020.
+      const live = createLiveQueue<AskStreamEvent>();
+      const trail = createTrail((step) => {
+        if (step.state === "running" && step.model === undefined) live.push({ type: "status", stage: step.title });
+        live.push({ type: "step", step });
+      });
+
+      const planning = plan(request, conversationId, meter, trail);
+      yield* live.until(planning);
+      const p = await planning;
 
       // Citations before prose, so source cards render while the answer is
       // still arriving rather than making a reader wait to discover what it
       // was based on. Empty for an unsourced route, which is itself the signal.
       yield { type: "citations", citations: p.citations };
-      yield { type: "status", stage: "writing" };
 
+      const writing = startWriting(p, trail);
+      yield* live.flush();
       let prose = "";
-      for await (const delta of deps.llm.stream(p.llmRequest)) {
-        prose += delta;
-        yield { type: "delta", text: delta };
+      try {
+        for await (const delta of deps.llm.stream(writing.request)) {
+          prose += delta;
+          // The model id is reported when the stream opens, so the writing
+          // step names its model before the first words land.
+          yield* live.flush();
+          yield { type: "delta", text: delta };
+        }
+      } catch (error) {
+        writing.step.fail("Writing the answer failed");
+        yield* live.flush();
+        throw error;
       }
+      writing.step.done(wroteTitle(prose));
+      yield* live.flush();
 
       // Validated AFTER streaming, which is the honest trade: a reader may
       // briefly see a marker that gets corrected in the final response. The
@@ -416,8 +517,10 @@ export function createAgent(deps: AgentDeps): Agent {
       // after the stream has drained: adapters report it on the last frame.
       // A failed quotation check replaces the streamed prose in `done`; every
       // client renders the final response over what was streamed.
-      const checked = await verifyQuotes(p, prose);
-      yield { type: "done", response: respond(request, conversationId, p, checked, meter.total) };
+      const checking = verifyQuotes(p, prose, trail);
+      yield* live.until(checking);
+      const checked = await checking;
+      yield { type: "done", response: respond(request, conversationId, p, checked, meter.total, trail) };
     },
   };
 }
@@ -435,7 +538,107 @@ function unsourced(routeName: "chat" | "general", depth: AnswerDepth) {
     sufficiency: "none" as const,
     allowedIds: new Set<string>(),
     sourceText: "",
+    sourceCount: 0,
   };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Trail wording
+ *
+ * Every title below is chosen by an outcome the code just observed. None is
+ * shown unless the step it describes ran. See adr-020.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+function routeTitle(d: RouteDecision): string {
+  if (d.fellBack) return "Could not classify the message, so treating it as a question for the sources";
+  switch (d.route) {
+    case "chat":
+      return "Small talk or a question about Ilmi, so no search is needed";
+    case "general":
+      return "Needs no religious evidence, so answering from general knowledge, labelled as such";
+    case "evidence":
+      return "Needs evidence from the verified library";
+  }
+}
+
+function writeTitle(p: Plan): string {
+  if (p.route === "chat") return "Replying";
+  if (p.route === "general") return `Writing a ${p.depth} general answer`;
+  if (p.sourceCount === 0) return "Writing a short note that the library does not cover this";
+  return `Writing a ${p.depth} answer from ${p.sourceCount} narration${p.sourceCount === 1 ? "" : "s"}`;
+}
+
+function wroteTitle(prose: string): string {
+  const words = prose.trim().split(/\s+/).filter(Boolean).length;
+  return `Wrote ${words} word${words === 1 ? "" : "s"}`;
+}
+
+/** A search hit as the reader would look it up. */
+function describeHit(h: RetrievedHadith): string {
+  return h.chapterName ? `${h.reference} (${h.chapterName})` : h.reference;
+}
+
+/** Close an expand step from what the expander actually returned. */
+function closeExpandStep(
+  step: StepHandle,
+  before: readonly RetrievedHadith[],
+  after: readonly RetrievedHadith[],
+  steps: readonly { from: string; edge: string; to: string }[],
+): void {
+  const had = new Set(before.map((h) => h.hadithId));
+  const added = after.filter((h) => !had.has(h.hadithId));
+  const searches = steps.filter((s) => s.edge.startsWith("search:"));
+  const links = steps.length - searches.length;
+  step.done(
+    added.length === 0
+      ? "Nothing new turned up"
+      : `Added ${added.length} more narration${added.length === 1 ? "" : "s"}`,
+    [
+      ...searches.map((s) => `Searched again for “${s.edge.slice("search:".length)}” (${s.to})`),
+      links > 0 ? `Followed ${links} link${links === 1 ? "" : "s"} between related narrations` : "",
+      ...added.map(describeHit),
+    ],
+  );
+}
+
+/** Citation markers the validator will strip, said out loud. */
+function markerNote(prose: string, allowed: ReadonlySet<string>): string[] {
+  const stray = [...prose.matchAll(/\[(\d+)\]/g)].filter((m) => {
+    const n = Number(m[1]);
+    return n < 1 || n > allowed.size;
+  }).length;
+  return stray > 0
+    ? [`Removed ${stray} reference marker${stray === 1 ? "" : "s"} that pointed at no source`]
+    : [];
+}
+
+/** Run the judge inside its own step, so the verdict and its reason are shown. */
+async function judgeStep(
+  trail: Trail,
+  llm: LlmClient,
+  question: string,
+  hadiths: readonly RetrievedHadith[],
+  sources: string,
+  meter: Meter,
+): Promise<Sufficiency> {
+  // No narrations, no judgement: the search step has already said so.
+  if (hadiths.length === 0) return "none";
+  const step = trail.start(
+    "judge",
+    `Checking whether ${hadiths.length === 1 ? "this narration answers" : `these ${hadiths.length} narrations answer`} the question`,
+  );
+  const result = await judge(llm, question, hadiths, sources, meter, (m) => step.model(m));
+  if (result.failed) {
+    step.fail("Could not judge the evidence, so treating it as only a partial answer");
+    return result.verdict;
+  }
+  const title = {
+    sufficient: "They answer the question directly",
+    partial: "They only partly answer the question",
+    none: "None of them address the question",
+  }[result.verdict];
+  step.done(title, [result.reason]);
+  return result.verdict;
 }
 
 function noEvidenceMessage(request: AskRequest): string {
@@ -491,9 +694,8 @@ const MIN_QUOTE_WORDS = 4;
  * tests.
  */
 export function unverifiedQuotes(prose: string, normalisedSources: string): string[] {
-  const quotes = [...prose.matchAll(/“([^”]+)”|«([^»]+)»|"([^"\n]+)"/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? "");
   const bad: string[] = [];
-  for (const quote of quotes) {
+  for (const quote of quotations(prose)) {
     for (const piece of quote.split(/\.\.\.|…/)) {
       const key = normaliseForQuote(piece);
       if (key.split(" ").filter(Boolean).length < MIN_QUOTE_WORDS) continue;
@@ -504,6 +706,13 @@ export function unverifiedQuotes(prose: string, normalisedSources: string): stri
     }
   }
   return bad;
+}
+
+/** Quoted passages long enough to be a quotation of a text rather than a phrase. */
+export function quotations(prose: string): string[] {
+  return [...prose.matchAll(/“([^”]+)”|«([^»]+)»|"([^"\n]+)"/g)]
+    .map((m) => m[1] ?? m[2] ?? m[3] ?? "")
+    .filter((q) => q.split(/\.\.\.|…/).some((piece) => normaliseForQuote(piece).split(" ").filter(Boolean).length >= MIN_QUOTE_WORDS));
 }
 
 /** Round-robin merge, first occurrence wins. Exported for tests. */
@@ -592,8 +801,9 @@ async function judge(
   hadiths: readonly RetrievedHadith[],
   sources: string,
   meter: { record: (u: TokenUsage) => void },
-): Promise<Sufficiency> {
-  if (hadiths.length === 0) return "none";
+  onModel?: (model: string) => void,
+): Promise<{ verdict: Sufficiency; reason: string; failed: boolean }> {
+  if (hadiths.length === 0) return { verdict: "none", reason: "", failed: false };
 
   try {
     const verdict = await llm.complete({
@@ -602,7 +812,9 @@ async function judge(
         "You judge whether a set of narrations answers a question. You do not",
         "answer it yourself.",
         "",
-        "Reply with exactly one word:",
+        "Reply on one line: one word, then a dash, then one short sentence",
+        "saying which numbered narrations bear on the question and why. The",
+        "sentence is shown to the reader; never state a ruling in it.",
         "  sufficient — the narrations directly address what was asked",
         "  partial    — they bear on it but leave the specific question open",
         "  none       — they do not address what was asked at all",
@@ -615,16 +827,35 @@ async function judge(
         { role: "user", content: `Question: ${question}\n\nNarrations:\n${sources}` },
       ],
       onUsage: meter.record,
+      ...(onModel ? { onModel } : {}),
     });
 
-    const word = verdict.trim().toLowerCase();
-    if (word.startsWith("sufficient")) return "sufficient";
-    if (word.startsWith("none")) return "none";
-    return "partial";
+    return parseVerdict(verdict);
   } catch {
     // A failed judgement must not claim the evidence was adequate.
-    return "partial";
+    return { verdict: "partial", reason: "", failed: true };
   }
+}
+
+/**
+ * Read "word — reason". The word decides; the reason is only shown.
+ *
+ * Anything that does not start with `sufficient` or `none` is `partial`, as
+ * before the reason existed: the format change must not make a malformed
+ * reply read as adequate evidence. Exported for tests.
+ */
+export function parseVerdict(reply: string): { verdict: Sufficiency; reason: string; failed: false } {
+  const text = reply.trim();
+  // Leading bold is markup some models add; it is not a hedge.
+  const word = text.replace(/^\*+\s*/, "").toLowerCase();
+  const verdict: Sufficiency = word.startsWith("sufficient") ? "sufficient" : word.startsWith("none") ? "none" : "partial";
+  const reason = text
+    .replace(/^\**\s*(sufficient|partial|none)\b\**/i, "")
+    .replace(/^[\s:—–\-.,]+/, "")
+    .split("\n")[0]!
+    .trim()
+    .slice(0, 300);
+  return { verdict, reason, failed: false };
 }
 
 /**

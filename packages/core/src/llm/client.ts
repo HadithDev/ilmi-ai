@@ -62,6 +62,13 @@ export interface LlmRequest {
    * undercount should treat silence as unknown, not as zero.
    */
   onUsage?: (usage: TokenUsage) => void;
+  /**
+   * Called with the model id that actually served the request — after any
+   * fallback, so a reader of the work trail sees "Claude" when the open model
+   * failed rather than the model that was configured. Fires once the model
+   * has accepted the request (on a stream, before the first token).
+   */
+  onModel?: (model: string) => void;
 }
 
 export interface LlmClient {
@@ -110,6 +117,7 @@ export function createLlmClient(apiKey: string): LlmClient {
           ...buildParams(req),
           stream: false,
         });
+        req.onModel?.(message.model);
         req.onUsage?.({
           // Cache reads are input tokens the user caused and we were billed
           // for, at a discount. Counting them keeps the number comparable
@@ -140,6 +148,7 @@ export function createLlmClient(apiKey: string): LlmClient {
         let outputTokens = 0;
         for await (const event of stream) {
           if (event.type === "message_start") {
+            req.onModel?.(event.message.model);
             const usage = event.message.usage;
             inputTokens =
               (usage?.input_tokens ?? 0) +

@@ -163,6 +163,14 @@ export const messages = pgTable(
     traversal: jsonb("traversal"),
     sufficiency: varchar("sufficiency", { length: 16 }),
     mode: varchar("mode", { length: 16 }),
+    /**
+     * The steps the agent took for this answer, as they were streamed — the
+     * route and the router's reason, the searches and what came back, the
+     * judge's verdict, the models that served each step, the quotation
+     * check. A snapshot for the same reason as `citations`: the trail must
+     * reopen exactly as it ran. Null for answers from before adr-020.
+     */
+    trail: jsonb("trail"),
 
 
     /**
