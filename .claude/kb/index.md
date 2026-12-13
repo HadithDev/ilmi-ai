@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Ilmi AI — knowledge base
@@ -77,6 +77,7 @@ does not serve the current phase does not go in.
 | [[adr-016-open-source-ci-security-gates]] | Open-source scanners gate every deploy; no paid GitHub Advanced Security |
 | [[adr-017-route-before-retrieving]] | A Haiku router picks chat / general / evidence before any search; depth is concise or detailed |
 | [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison, Claude as fallback |
+| [[adr-019-glm-writer-and-models-in-repo]] | GLM 5.4 writes the answers; the model per step is set in `infra/ecs/models.json` and applied at deploy |
 
 ## Related
 

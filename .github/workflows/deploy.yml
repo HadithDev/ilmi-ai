@@ -155,6 +155,23 @@ jobs:
                      .compatibilities, .registeredAt, .registeredBy)' \
               /tmp/$family.json > /tmp/$family.new.json
 
+            # Which model answers each step is chosen in infra/ecs/models.json,
+            # reviewed like code, rather than edited in the console (adr-019).
+            # A non-empty id sets MODEL_<JOB>; an empty one removes it, which
+            # puts that step back on its Claude default. Removing rather than
+            # blanking matters: the server rejects an empty MODEL_* at boot.
+            if [ "$family" = "ilmi-server" ]; then
+              jq --slurpfile m infra/ecs/models.json '
+                ($m[0] | to_entries | map({name: ("MODEL_" + (.key | ascii_upcase)), value})) as $sel
+                | .containerDefinitions[0].environment |= (
+                    map(select(.name as $n | ($sel | map(.name) | index($n)) | not))
+                    + ($sel | map(select(.value != "")))
+                  )' /tmp/$family.new.json > /tmp/$family.models.json
+              mv /tmp/$family.models.json /tmp/$family.new.json
+              jq -r '.containerDefinitions[0].environment[] | select(.name | startswith("MODEL_")) | "\(.name)=\(.value)"' \
+                /tmp/$family.new.json
+            fi
+
             aws ecs register-task-definition \
               --cli-input-json file:///tmp/$family.new.json >/dev/null
             echo "::endgroup::"
