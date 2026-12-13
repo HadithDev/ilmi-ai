@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import type { AnswerDepth, AnswerMode, AnswerRoute, Citation, Language } from "@ilmi/contracts";
+import type { AgentStep, AnswerDepth, AnswerMode, AnswerRoute, Citation, Language } from "@ilmi/contracts";
 import { api, askStream, ApiError, type StoredMessage } from "./api";
 
 export interface Turn {
@@ -17,6 +17,9 @@ export interface Turn {
   citations: Citation[];
   traversal: Array<{ from: string; edge: string; to: string; status: string }>;
   sufficiency: string | null;
+  /** What the agent did, step by step. Grows live while streaming; empty for
+   *  answers from before the trail was stored. */
+  trail: AgentStep[];
   /** Which path the answer took. Unknown for turns restored from history,
    *  which predate storing it. */
   route?: AnswerRoute;
@@ -57,6 +60,7 @@ export function useConversation() {
           citations: [],
           traversal: [],
           sufficiency: null,
+          trail: [],
           streaming: true,
         },
       ]);
@@ -70,6 +74,19 @@ export function useConversation() {
             case "status":
               setStatus(event.stage);
               break;
+            case "step": {
+              // Sent when a step starts and again when it ends, under one id.
+              const step = event.step;
+              setTurns((current) =>
+                current.map((turn, index) => {
+                  if (index !== current.length - 1) return turn;
+                  const at = turn.trail.findIndex((s) => s.id === step.id);
+                  const trail = at < 0 ? [...turn.trail, step] : turn.trail.map((s, i) => (i === at ? step : s));
+                  return { ...turn, trail };
+                }),
+              );
+              break;
+            }
             case "citations":
               // Arrive before the prose, so evidence renders while the answer
               // is still being written.
@@ -91,6 +108,7 @@ export function useConversation() {
                 traversal: event.response.traversal,
                 sufficiency: event.response.sufficiency,
                 route: event.response.route,
+                trail: event.response.trail,
                 streaming: false,
               });
               setConversationId(event.response.conversationId);
@@ -150,6 +168,7 @@ export function useConversation() {
             citations: [],
             traversal: [],
             sufficiency: null,
+            trail: [],
             streaming: false,
           });
         } else {
@@ -159,6 +178,7 @@ export function useConversation() {
             last.citations = message.citations ?? [];
             last.traversal = message.traversal ?? [];
             last.sufficiency = message.sufficiency;
+            last.trail = message.trail ?? [];
           }
         }
       }
