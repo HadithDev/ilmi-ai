@@ -1,6 +1,6 @@
 ---
 title: Guardrails — grounding, attribution, and the no-fatwa boundary
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Guardrails
@@ -43,7 +43,8 @@ retrieved; the reference list is built from validated citations.
 
 Rule 2 says a quotation is verbatim. The citation validator only checks that a `[n]` names a
 retrieved id; it cannot see words put inside quotation marks that the source never says. Open models
-paraphrase inside quotation marks more than Claude does ([[adr-018-open-models-per-job]]), so this
+paraphrase inside quotation marks more than Claude does ([[adr-018-open-models-per-job]]), and
+since 2026-12-13 the writer is an open model ([[adr-019-glm-writer-and-models-in-repo]]), so this
 is checked mechanically, on **evidence answers only**:
 
 - Every quoted passage of **4 or more words** (`"..."` curly, `«...»`, straight) is compared against

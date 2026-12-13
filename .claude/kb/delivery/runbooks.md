@@ -1,6 +1,6 @@
 ---
 title: Runbooks
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Runbooks
@@ -166,4 +166,21 @@ How to read it: routing accuracy and quote failures decide whether a candidate i
 latency decide whether it is worth it; the printed answers, read by a person who reads Urdu and
 Arabic, decide quality, which the summary cannot. The expected routes are the first labelled routing
 set we have and are small ([[known-issues]]). Concurrency group `compare-models`, so two runs queue.
-Not built: storing results, or a baseline to diff against.
+Not built: storing results, or a baseline to diff against. The 2026-12-12 runs are written up in
+`eval/reports/2026-12-12-model-comparison.md`.
+
+## Change the model for a step
+
+Which model answers each step is `infra/ecs/models.json` ([[adr-019-glm-writer-and-models-in-repo]]),
+applied to the `ilmi-server` task definition by the deploy. Do not edit `MODEL_*` in the console: the
+file overwrites it at the next deploy.
+
+1. **Compare first**, as in [[#Compare models side by side]]. Do not switch on price alone.
+2. Edit the field for `route`, `quick`, `reflection` or `generation` in `infra/ecs/models.json`. An
+   empty string `""` puts that step back on its Claude default (the variable is removed, not blanked,
+   because `env.ts` rejects an empty `MODEL_*` at boot).
+3. Merge to `main`; every push to `main` deploys.
+4. Open the deploy log, Register task definitions step, and check the printed `MODEL_*=` lines are
+   what you meant. A step missing from the list is on its Claude default.
+
+Rollback is the same edit and merge. Current values: [[retrieval]], "Models per step".

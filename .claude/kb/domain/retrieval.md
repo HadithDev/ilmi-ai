@@ -1,6 +1,6 @@
 ---
 title: Retrieval — finding the evidence
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Retrieval
@@ -82,11 +82,22 @@ kitab and narrator hops through the expander), and **no Qur'an or tafsir** vecto
 
 ## Models per step
 
-Why: [[adr-018-open-models-per-job]]. Each job has a Claude default and an optional OpenRouter
-override. **As of 2026-12-12 no override is set anywhere and every default is Claude**; the move to
-open models waits for the side-by-side comparison ([[runbooks]]).
+Why: [[adr-018-open-models-per-job]] (per-job models, Claude fallback) and
+[[adr-019-glm-writer-and-models-in-repo]] (the switch). Each job has a Claude default and an
+OpenRouter override. **The source of truth for what is live is `infra/ecs/models.json`**, applied to
+the `ilmi-server` task definition at every deploy; the table below is a copy and can lag it.
+As of 2026-12-13 the file sets all four jobs:
 
-| Job | Default | Env override | What it does |
+| Job | Live model (from `models.json`) | Claude default, the fallback |
+|---|---|---|
+| `route` | `z-ai/glm-5.3-flash` | Haiku 4.5 |
+| `quick` | `z-ai/glm-5.3-flash` | Haiku 4.5 |
+| `reflection` | `deepseek/deepseek-v4.1-flash` | Haiku 4.5 |
+| `generation` | `z-ai/glm-5.4` | Opus 5.5 |
+
+An empty string in the file removes the variable and puts that step back on its Claude default.
+
+| Job | Claude default | Env override | What it does |
 |---|---|---|---|
 | `route` | Haiku 4.5 | `MODEL_ROUTE` | Picks chat / general / evidence, rewrites the question, sets depth. Structured output, so an override is sent `require_parameters` |
 | `quick` | Haiku 4.5 | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
@@ -100,7 +111,9 @@ open models waits for the side-by-side comparison ([[runbooks]]).
   (concise), because open hybrid models think by default.
 - Open-model answers get the quotation check ([[guardrails]]). It runs on every evidence answer, not
   only overridden ones.
-- Open-model quality, in particular for Urdu and Arabic, is **not measured** ([[known-issues]]).
+- Open-model quality was compared once, on 30 questions read by hand, not against a gold set; Urdu
+  and Arabic were judged on a few of them ([[known-issues]]). Report:
+  `eval/reports/2026-12-12-model-comparison.md`.
 - **Comparing models** is a manual workflow, `.github/workflows/compare-models.yml` running
   `apps/server/src/ops/compare-models.ts`, started by `workflow_dispatch` or by a merge to `main`
   that changes `.github/compare-request.json`. How to run it: [[runbooks]].

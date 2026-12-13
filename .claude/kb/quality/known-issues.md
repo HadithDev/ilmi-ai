@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Known issues
@@ -101,15 +101,35 @@ pass through no citation validator, only prompt rules (`GENERAL_RULES`). Nothing
 against the question for review either, beyond `AskResponse.route`. The comparison workflow ([[runbooks]]) adds labels for 30 questions, not a gold set. Fix: add route labels to the
 gold set under B1 and report routing accuracy next to recall.
 
-### Open-model answer quality is unmeasured until the comparison runs
-[[adr-018-open-models-per-job]] makes the model per job configurable (`MODEL_ROUTE`, `MODEL_QUICK`,
-`MODEL_REFLECTION`, `MODEL_GENERATION`) with the aim of moving the writer to an open model. Nothing
-has been switched: every default is still Claude. The comparison workflow ([[runbooks]]) is a
-30-question run, which is small, read by hand, with route labels for those 30 only. It does not
-measure grounding on the real corpus at scale, Urdu and Arabic quality beyond a few questions,
-provider-to-provider variance for one model id, or whether prompt caching still applies. Until it
-has been run and read, do not change a default. Also unmeasured: how often the quotation check
-([[guardrails]]) rejects a legitimate quote in Urdu or Arabic text.
+### Open-model answer quality was compared once, and not against a gold set
+[[adr-019-glm-writer-and-models-in-repo]] switched all four jobs to open models (GLM 5.4 writes)
+after three 30-question runs on 2026-12-12 (`eval/reports/2026-12-12-model-comparison.md`).
+**Measured:** cost, latency, routing against 30 labels, answers with an unverified quote (0 or 1 per
+run), errors (0), and style by crude string counts on 18 evidence answers, plus answers read by
+hand. **Not measured:** anything against a gold set (it is empty, see above); Urdu and Arabic
+quality beyond reading a few answers, with no recorded review by a reader of those languages;
+provider-to-provider variance for one model id; whether prompt caching applies; how often the
+quotation check ([[guardrails]]) rejects a legitimate quote in Urdu or Arabic text; whether the
+differences between runs are noise (one run each).
+
+### Open writer phrases rulings more readily than Opus
+Measured 2026-12-12 on the 18 evidence answers of the 30-question comparison, crude string counts:
+scholar referral Claude (Opus) 11, GLM 5.4 8, Kimi K3.1 Pro 5, DeepSeek V4 Pro 1; answers opening
+"Yes" or "No" Claude 1, GLM 1, DeepSeek 4, Kimi 5. The live writer is GLM, the nearest to Claude,
+and still refers to a scholar in fewer answers. Project rule 4 (religious context, never a ruling)
+is a product rule, and nothing mechanical enforces it: the quote check and citation validator do not
+see phrasing. Reading, not counting, found GLM kept scope limits and the grade caveat in English,
+Urdu and Arabic. Fix would be a check or an eval on referral and Yes/No openings; not built. Revisit
+trigger in [[adr-019-glm-writer-and-models-in-repo]].
+
+### Run-to-run variance in whether evidence is found
+In the three comparison runs the deciders (route, quick, reflection) were the same open models and
+the corpus was the same, yet the Urdu fasting question found no evidence in the Claude baseline of
+run 1 and in the Kimi run (run 3), and found evidence in the DeepSeek and GLM runs. One run per
+arm, so the cause is not isolated (decider or retrieval variance is the inference; the writer does
+not decide whether evidence is found). Consequence: a single comparison cannot tell a writer's
+"found evidence" count from chance, and an Urdu question can get a refusal on one asking and an
+answer on the next. Not investigated; the fix starts with repeating a run on the same arm.
 
 ### The Muslim Tube subject namespace is enforced by the adapter, not the database
 `external_subject` is plain text. `mt:` is checked in `channels/muslimtube.ts` on the way in, and
@@ -164,6 +184,10 @@ family's latest revision, so a revision registered *after* the deploy step is no
 
 Worth considering: have the deploy step diff the checked-in JSON against live and fail on drift. The
 current silence is the same shape as every other entry in this file.
+
+**One exception since 2026-12-13:** `infra/ecs/models.json` *is* applied, for the four `MODEL_*`
+variables of `ilmi-server` only ([[adr-019-glm-writer-and-models-in-repo]]). Everything else in
+`infra/ecs/*.json` is still inert.
 
 ### A declared secret must exist even when the code treats it as optional
 `apps/server/src/config/env.ts` has `TELEGRAM_BOT_TOKEN: z.string().optional()`, so the
