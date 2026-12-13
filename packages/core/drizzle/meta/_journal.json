@@ -57,6 +57,13 @@
       "when": 1794943972897,
       "tag": "0007_conversation_depth",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794943973897,
+      "tag": "0008_message_trail",
+      "breakpoints": true
     }
   ]
 }

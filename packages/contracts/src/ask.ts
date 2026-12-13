@@ -282,6 +282,59 @@ export const TokenUsage = z.object({
 });
 export type TokenUsage = z.infer<typeof TokenUsage>;
 
+/**
+ * One step of the work the agent did for an answer: the live trail.
+ *
+ * Every field is filled from what the agent actually did — the route the
+ * router chose and the reason it gave, the phrasings it searched, the
+ * references that came back, the judge's verdict in its own words, the model
+ * that really answered (including a fallback), whether the quotations checked
+ * out. Nothing here is a canned "thinking…" line; a step that did not happen
+ * is not shown. See `.claude/kb/decisions/adr-020-live-work-trail.md`.
+ *
+ * A step is sent twice while streaming — `running` when it starts, then
+ * `done` or `failed` with the outcome — under the same `id`, so a client
+ * upserts by id. The finished list is stored with the answer so the trail can
+ * be reopened later exactly as it ran.
+ *
+ * Not chain-of-thought. A model's raw reasoning is not streamed: it can
+ * recall a hadith from memory, and showing it would put unverified text in
+ * front of a reader with Ilmi's name on it. The reasons shown are the short,
+ * purpose-written ones the router and judge return as part of their output.
+ */
+export const AgentStepKind = z.enum([
+  /** The router reading the message and choosing a path. */
+  "route",
+  /** One parallel round of searches over the library. */
+  "search",
+  /** A model-planned extra search for what the first round missed. */
+  "expand",
+  /** The judge reading the narrations against the question. */
+  "judge",
+  /** The writer producing the answer. */
+  "write",
+  /** Post-writing checks: quotations against the source text, citation markers. */
+  "check",
+]);
+export type AgentStepKind = z.infer<typeof AgentStepKind>;
+
+export const AgentStep = z.object({
+  /** Stable within one answer, e.g. "route", "search-1". */
+  id: z.string(),
+  kind: AgentStepKind,
+  state: z.enum(["running", "done", "failed"]),
+  /** One line, in English, built from the step's real outcome. */
+  title: z.string(),
+  /** The specifics behind the title: phrasings, references, a reason. */
+  detail: z.array(z.string()).default([]),
+  /** The model that actually served this step, when it called one. */
+  model: z.string().optional(),
+  /** Milliseconds from the start of the answer. */
+  startedMs: z.number().int().min(0),
+  durationMs: z.number().int().min(0).optional(),
+});
+export type AgentStep = z.infer<typeof AgentStep>;
+
 export const AskResponse = z.object({
   conversationId: z.string().uuid(),
   /** Prose in the requested language only. Other languages appear inside
@@ -314,6 +367,9 @@ export const AskResponse = z.object({
   /** What this answer cost. Summed across every model call it took, not just
    *  the generation one — see `createUsageMeter` in core. */
   usage: TokenUsage,
+  /** What the agent did to produce this answer, in order. Defaulted so
+   *  answers stored before the trail existed still parse. */
+  trail: z.array(AgentStep).default([]),
 });
 export type AskResponse = z.infer<typeof AskResponse>;
 
@@ -329,8 +385,11 @@ export type AskResponse = z.infer<typeof AskResponse>;
  * discover what it was based on.
  */
 export const AskStreamEvent = z.discriminatedUnion("type", [
-  /** Retrieval progress, for the "searching…" state. */
+  /** The title of the step now running. Kept for clients that predate
+   *  `step`; a client that reads `step` can ignore it. */
   z.object({ type: z.literal("status"), stage: z.string() }),
+  /** A step of the live trail, started or finished. Upsert by `step.id`. */
+  z.object({ type: z.literal("step"), step: AgentStep }),
   z.object({ type: z.literal("citations"), citations: z.array(Citation) }),
   z.object({ type: z.literal("delta"), text: z.string() }),
   z.object({ type: z.literal("done"), response: AskResponse }),

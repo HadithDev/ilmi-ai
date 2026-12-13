@@ -161,7 +161,9 @@ export function Chat({ onOpenSources }: { onOpenSources: () => void }) {
               turns.map((turn) => <MessageTurn key={turn.id} turn={turn} />)
             )}
 
-            {status && (
+            {/* Only until the first step of the trail arrives; after that the
+                trail inside the turn shows what is running. */}
+            {status && (turns[turns.length - 1]?.trail.length ?? 0) === 0 && (
               <p className="label mx-auto max-w-[92rem] px-6 pb-6">{status}…</p>
             )}
             <div ref={bottom} />

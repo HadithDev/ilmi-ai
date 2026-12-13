@@ -20,7 +20,7 @@ once to its Claude default (Haiku 4.5, or Opus 5.5 for the writer) on an error o
 
 ```
 message + last 6 turns loaded (router and writer each read the last 4, clipped)
-  ├─ router (job `route`: GLM 5.3 Flash)  → route, standalone question, up to 3 phrasings, depth
+  ├─ router (job `route`: GLM 5.3 Flash)  → route, standalone question, up to 3 phrasings, depth, reason
   └─ raw question searched speculatively, in parallel (used only if route = evidence)
 
 route = chat      `quick` (GLM 5.3 Flash), live library description. No search, no judge.
@@ -32,6 +32,11 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
                   sufficiency `none` → citations dropped, short no-evidence reply
 ```
 
+- **Every step is reported as it runs** — route (with the router's own `reason`), search
+  (phrasings and references), expand, judge (verdict and its sentence), write, quotation check —
+  each with the model that really served it, as `step` SSE events and in `AskResponse.trail`,
+  stored in `messages.trail`. Built from outcomes in `agent.ts`, never from a stage list; no raw
+  reasoning is shown. See [[adr-020-live-work-trail]].
 - **The router fails toward `evidence`** on any error or unparseable reply. It is unmeasured
   ([[known-issues]]).
 - **Depth** (`concise` default, `detailed`; request field, router may change it per message):

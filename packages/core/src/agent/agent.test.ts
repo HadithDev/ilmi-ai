@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import type { AskRequest } from "@ilmi/contracts";
 import type { LlmClient, LlmRequest } from "../llm/client.ts";
 import type { EvidenceExpander, RetrievalQuery, RetrievalResult, Retriever } from "../retrieval/index.ts";
-import { DEPTH_BUDGET, createAgent, interleave, normaliseForQuote, unverifiedQuotes } from "./agent.ts";
+import { DEPTH_BUDGET, createAgent, interleave, normaliseForQuote, parseVerdict, unverifiedQuotes } from "./agent.ts";
 import { parseDecision } from "./router.ts";
 import { CHAT_RULES, GENERAL_RULES, GROUNDING_RULES } from "./types.ts";
 
@@ -231,7 +231,22 @@ describe("parseDecision", () => {
       '```json\n{"route":"evidence","depth":"concise","standalone":"","queries":["a","a","b","c","d"]}\n```',
       "orig",
     );
-    expect(d).toEqual({ route: "evidence", depth: "concise", standalone: "orig", queries: ["a", "b", "c"] });
+    expect(d).toEqual({
+      route: "evidence",
+      depth: "concise",
+      standalone: "orig",
+      queries: ["a", "b", "c"],
+      reason: "",
+      fellBack: false,
+    });
+  });
+
+  it("keeps the router's own reason for the trail", () => {
+    const d = parseDecision(
+      '{"route":"evidence","depth":"as_asked","standalone":"q","queries":[],"reason":"Asks what the hadith say about fasting."}',
+      "q",
+    );
+    expect(d?.reason).toBe("Asks what the hadith say about fasting.");
   });
 
   it("refuses an unknown route rather than guessing one", () => {
@@ -288,5 +303,99 @@ describe("second look on partial", () => {
     expect(options).toEqual({ maxRounds: 1, traverse: false });
     expect(calls.filter((c) => c.job === "reflection")).toHaveLength(2);
     expect(res.citations).toHaveLength(3);
+  });
+});
+
+describe("work trail (adr-020)", () => {
+  const evidenceRoute = {
+    route: "evidence",
+    depth: "as_asked",
+    standalone: "does eating by mistake break a fast?",
+    queries: ["forgetfulness while fasting"],
+    reason: "Asks what the hadith say about an act while fasting.",
+  };
+
+  it("streams each step live, in the order the work happened, before the citations", async () => {
+    const { llm } = fakeLlm({ route: evidenceRoute, judge: "sufficient — [1] and [2] address eating by mistake." });
+    const events = [];
+    for await (const e of createAgent({ llm, retriever: fakeRetriever().retriever }).answerStream(ask("eating by mistake?"), "c")) {
+      events.push(e);
+    }
+    const kinds = events.map((e) => (e.type === "step" ? `${e.step.kind}:${e.step.state}` : e.type));
+    // Each step opens and closes before the next opens, and the trail is
+    // complete up to judging before a single source card is sent.
+    const firstCitations = kinds.indexOf("citations");
+    expect(kinds.slice(0, firstCitations).filter((k) => k.includes(":"))).toEqual([
+      "route:running",
+      "route:done",
+      "search:running",
+      "search:done",
+      "judge:running",
+      "judge:done",
+    ]);
+    expect(kinds).toContain("write:done");
+    expect(kinds).toContain("check:done");
+  });
+
+  it("fills steps with what actually happened, not canned text", async () => {
+    const { llm } = fakeLlm({
+      route: evidenceRoute,
+      judge: "partial — [1] mentions fasting but not mistakes.",
+      prose: "It is reported that “text one in full” [1].",
+    });
+    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("eating by mistake?"), "c");
+    const byKind = Object.fromEntries(res.trail.map((s) => [s.kind, s]));
+    expect(byKind.route!.detail).toContain("Asks what the hadith say about an act while fasting.");
+    expect(byKind.search!.detail).toContain("Searched for “forgetfulness while fasting”");
+    expect(byKind.search!.detail).toContain("Sahih Bukhari 1");
+    expect(byKind.search!.title).toBe("Found 2 narrations");
+    expect(byKind.judge!.title).toBe("They only partly answer the question");
+    expect(byKind.judge!.detail).toEqual(["[1] mentions fasting but not mistakes."]);
+    expect(res.trail.every((s) => s.state !== "running")).toBe(true);
+  });
+
+  it("names the model that really answered, including a fallback", async () => {
+    const { llm: base } = fakeLlm({ route: evidenceRoute });
+    const llm: LlmClient = {
+      complete: async (req) => {
+        req.onModel?.(req.job === "route" ? "z-ai/glm-5.3-flash" : "anthropic/claude-haiku-4.5");
+        return base.complete(req);
+      },
+      stream: (req) => {
+        req.onModel?.("z-ai/glm-5.4");
+        return base.stream(req);
+      },
+    };
+    const events = [];
+    for await (const e of createAgent({ llm, retriever: fakeRetriever().retriever }).answerStream(ask("q"), "c")) events.push(e);
+    const done = events.find((e) => e.type === "done");
+    const trail = done?.type === "done" ? done.response.trail : [];
+    expect(trail.find((s) => s.kind === "route")?.model).toBe("z-ai/glm-5.3-flash");
+    expect(trail.find((s) => s.kind === "judge")?.model).toBe("anthropic/claude-haiku-4.5");
+    expect(trail.find((s) => s.kind === "write")?.model).toBe("z-ai/glm-5.4");
+  });
+
+  it("says when the router failed instead of presenting the default as a decision", async () => {
+    const { llm } = fakeLlm({ route: "", routeThrows: true });
+    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
+    expect(res.trail[0]!.title).toContain("Could not classify");
+  });
+
+  it("shows no search or judge step for small talk", async () => {
+    const { llm } = fakeLlm({ route: { route: "chat", depth: "as_asked", standalone: "salam", queries: [], reason: "A greeting." } });
+    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("salam"), "c");
+    expect(res.trail.map((s) => s.kind)).toEqual(["route", "write"]);
+  });
+});
+
+describe("parseVerdict", () => {
+  it("lets the word decide and keeps the sentence as the reason", () => {
+    expect(parseVerdict("sufficient — [1] answers it.")).toEqual({ verdict: "sufficient", reason: "[1] answers it.", failed: false });
+    expect(parseVerdict("**None**: nothing on travel.").verdict).toBe("none");
+    expect(parseVerdict("none").reason).toBe("");
+  });
+
+  it("reads anything unrecognised as partial, never as sufficient", () => {
+    expect(parseVerdict("I think they are sufficient").verdict).toBe("partial");
   });
 });

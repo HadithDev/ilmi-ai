@@ -4,6 +4,7 @@ import type { Citation } from "@ilmi/contracts";
 import { AnswerProse } from "./AnswerProse";
 import { SourceCard, type CardCitation } from "./SourceCard";
 import { TraversalTrace } from "./TraversalTrace";
+import { WorkTrail } from "./WorkTrail";
 import type { Turn } from "../lib/conversation";
 
 /** Stable key per citation, whatever kind it is. */
@@ -104,6 +105,8 @@ export function MessageTurn({ turn }: { turn: Turn }) {
         </h2>
 
         <p className="label mt-3 mb-7">{sourceLine}</p>
+
+        <WorkTrail trail={turn.trail} live={turn.streaming} />
 
         {turn.error ? (
           <p className="flex items-start gap-2 rounded-lg bg-rubric-wash px-4 py-3 text-sm text-rubric">
