@@ -13,18 +13,22 @@ updated: 2026-12-13
 
 ## The agent loop
 
-Why it is shaped this way: [[adr-017-route-before-retrieving]].
+Why it is shaped this way: [[adr-017-route-before-retrieving]]. Models named below are the live
+ones from `infra/ecs/models.json` ([[adr-019-glm-writer-and-models-in-repo]]); any step falls back
+once to its Claude default (Haiku 4.5, or Opus 5.5 for the writer) on an error other than HTTP 402
+([[adr-018-open-models-per-job]]). See "Models per step" below.
 
 ```
 message + last 6 turns loaded (router and writer each read the last 4, clipped)
-  ├─ router (Haiku, job `route`)  → route, standalone question, up to 3 phrasings, depth
+  ├─ router (job `route`: GLM 5.3 Flash)  → route, standalone question, up to 3 phrasings, depth
   └─ raw question searched speculatively, in parallel (used only if route = evidence)
 
-route = chat      `quick` model (Haiku by default), live library description. No search, no judge.
-route = general   the writer (Opus by default) under GENERAL_RULES. No search. Labelled as not from verified sources.
+route = chat      `quick` (GLM 5.3 Flash), live library description. No search, no judge.
+route = general   the writer (`generation`: GLM 5.4) under GENERAL_RULES. No search. Labelled as not from verified sources.
 route = evidence  search standalone question + up to 3 phrasings in parallel
                   → merge round-robin (scores from different queries are not comparable)
-                  → judge sufficiency → write → validate citations
+                  → judge sufficiency (`reflection`: DeepSeek V4.1 Flash)
+                  → write (`generation`: GLM 5.4) → quote check → validate citations
                   sufficiency `none` → citations dropped, short no-evidence reply
 ```
 
