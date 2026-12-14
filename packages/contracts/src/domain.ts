@@ -60,6 +60,43 @@ export function normaliseLanguage(raw: string): Language | null {
   }
 }
 
+/**
+ * Which of our three languages a piece of text is written in.
+ *
+ * This is **script detection, not language identification**, and the
+ * distinction matters: it reads the characters, never the words. That is
+ * deliberate — a model-based guess costs a round trip and a token budget on
+ * every question, and gets the one case that matters (Arabic script) no more
+ * right than counting letters does.
+ *
+ * Arabic and Urdu share a script, so they are told apart by the letters Urdu
+ * adds to it. The known failure: an Arabic question that quotes a Persian or
+ * Urdu word containing one of those letters is read as Urdu. Accepted,
+ * because the reverse default — answering an Urdu question in Arabic — is the
+ * worse outcome for the reader, and because the question text itself is
+ * echoed back to them either way.
+ *
+ * Falls back to `en`, which is what an empty box, a number, or a Latin
+ * transliteration of an Arabic phrase all produce.
+ */
+export function detectLanguage(text: string): Language {
+  // Arabic, Arabic Supplement, Arabic Extended-A, and the presentation forms
+  // that a copy-paste from a PDF or an older site arrives as.
+  const arabicScript = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+  // Letters Urdu uses and Arabic does not. ک and ہ are the common ones; the
+  // retroflexes (ٹ ڈ ڑ) and ے are decisive when they appear.
+  const urduOnly = /[\u0679\u0688\u0691\u06BA\u06BE\u06C1\u06C2\u06C3\u06D2\u06AF\u0686\u067E\u0698\u06A9\u06CC]/;
+  const latin = /[A-Za-z]/g;
+
+  const arabicCount = (text.match(arabicScript) ?? []).length;
+  if (arabicCount === 0) return "en";
+  // A couple of Arabic words inside an English sentence — a quoted phrase, a
+  // name — is still an English question. The script has to carry the text.
+  if (arabicCount <= (text.match(latin) ?? []).length) return "en";
+
+  return urduOnly.test(text) ? "ur" : "ar";
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Authenticity
  * ────────────────────────────────────────────────────────────────────────── */

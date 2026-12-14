@@ -15,6 +15,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  AskRequest,
   Citation,
   citationGradeIsUnassessed,
   citationNeedsAttribution,
@@ -116,5 +117,52 @@ describe("a citation cannot misstate what kind of claim it is", () => {
 describe("the source must be one we have described", () => {
   it("refuses an unregistered source", () => {
     expect(Citation.safeParse({ ...hadith, sourceSystem: "some-book-dump" }).success).toBe(false);
+  });
+});
+
+/**
+ * The answer language, when nobody picked one.
+ *
+ * MuslimTube deliberately has no language picker: a reader writing in Urdu is
+ * asking to be answered in Urdu, and a picker makes them say it twice. That
+ * puts the whole burden on detection, so these are the cases it has to get
+ * right.
+ */
+describe("a request with no language takes it from the question", () => {
+  const parse = (question: string) => {
+    const result = AskRequest.safeParse({ question });
+    if (!result.success) throw new Error(result.error.message);
+    return result.data.language;
+  };
+
+  it("reads Urdu as Urdu, not Arabic", () => {
+    expect(parse("کیا بھولنے سے روزہ ٹوٹ جاتا ہے؟")).toBe("ur");
+  });
+
+  it("reads Arabic as Arabic", () => {
+    expect(parse("هل يبطل الصيام بالنسيان؟")).toBe("ar");
+  });
+
+  it("reads English as English", () => {
+    expect(parse("does forgetting break a fast?")).toBe("en");
+  });
+
+  it("keeps an English question English when it quotes an Arabic phrase", () => {
+    // The common shape: a reader asks in English about a term they know in
+    // Arabic. Answering them in Arabic because of two quoted words would be a
+    // worse failure than any it fixes.
+    expect(parse("what does the hadith about نية mean for a missed fast?")).toBe("en");
+  });
+
+  it("falls back to English rather than refusing", () => {
+    expect(parse("1933")).toBe("en");
+  });
+
+  it("still honours a language that was asked for", () => {
+    const result = AskRequest.safeParse({
+      question: "does forgetting break a fast?",
+      language: "ur",
+    });
+    expect(result.success && result.data.language).toBe("ur");
   });
 });

@@ -35,6 +35,18 @@ Both headers are required, and a request carrying the key with no subject is **r
 default in a new environment, deliberately: treating "no key configured" as "no key required" turns
 a forgotten secret into an open door.
 
+`MUSLIMTUBE_DAILY_TOKENS` is the per-reader daily allowance: **400,000**, raised from 60,000 on
+2026-12-13. A dozen answers a day is a limit a reader meets while still working out what Ilmi is
+for. A product decision, not a measured ceiling — see [[adr-014-token-allowance]]. The running
+service sets it explicitly, so the code default only applies where the variable is absent.
+
+### The answer language
+
+Muslim Tube sends **no** `language`. `AskRequest` fills it in from the question itself by counting
+script — see [[adr-021-answer-language-from-the-question]] — so an Urdu question is answered in
+Urdu without anyone touching a picker. Telegram still sends one, because `/lang` is a standing
+preference a reader set on purpose.
+
 ### This adapter renders nothing
 
 Unlike Telegram, it returns the same `AskResponse` the web client reads. Muslim Tube has source
