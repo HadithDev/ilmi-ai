@@ -173,6 +173,8 @@ export class HuggingFaceSource implements QuestionSource {
   }
 }
 
+const LANGUAGE_CONFIG = /^(en|ur|ar|eng|urd|ara|english|urdu|arabic)$/i;
+
 export interface Columns {
   question: string | undefined;
   url: string | undefined;
@@ -216,7 +218,10 @@ export function huggingFaceItem(
     url: typeof url === "string" && /^https?:\/\//.test(url) ? url : null,
     question,
     // A config named after a language ("en", "ar") is the next best label.
-    language: label ?? config,
+    // Only then: the second harvest (2026-12-17) passed `default` through as a
+    // label, which reads as "a language we do not keep", and all 3,355 rows of
+    // minhalvp/islamqa were dropped. Anything else leaves the script to decide.
+    language: label ?? (LANGUAGE_CONFIG.test(config) ? config : null),
     topics: Array.isArray(topic)
       ? topic.filter((t): t is string => typeof t === "string")
       : typeof topic === "string" && topic.trim()
