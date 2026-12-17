@@ -29,7 +29,7 @@ which are their work, so only the question and a link are kept.
 | Source | `source` | Popularity signal | Licence |
 |---|---|---|---|
 | Islam Stack Exchange, newest first back to the start | `stackexchange` | views, else votes and answers | CC BY-SA, link kept |
-| Hugging Face datasets via datasets-server (default `IslamQA/islamqa`) | `huggingface:<dataset>` | none — every row counts as an asker | per dataset card |
+| Hugging Face datasets via datasets-server (default `minhalvp/islamqa`, 3,355 IslamQA questions) | `huggingface:<dataset>` | none — every row counts as an asker | per dataset card |
 
 **Not collected, on purpose:** Reddit (free API is non-commercial only), Quora, X and TikTok (terms
 or price), Ilmi's own conversations (too few users yet).
@@ -38,8 +38,13 @@ or price), Ilmi's own conversations (too few users yet).
 harvest stopped exactly there). The source restarts at page 1 with `todate` set to the oldest
 question seen. A `STACKEXCHANGE_KEY` would lift the limit; none is set.
 
-⚠️ The first harvest got **0 rows from `IslamQA/islamqa`, with no error** — the dataset server's
-answer was not checked. An empty answer now fails the source with what the server said.
+⚠️ **`IslamQA/islamqa` cannot be read through datasets-server**: it answers `SplitsNotFoundError`
+("the split names could not be parsed from the dataset config", second harvest, 2026-12-17). The
+first harvest reported this as 0 rows and no error; an empty answer now fails the source with what
+the server said. `minhalvp/islamqa` is the default instead.
+
+⚠️ A dataset config called `default` is not a language label. Passed through as one, it dropped all
+3,355 `minhalvp/islamqa` rows on the second harvest; only a config named like a language is used.
 
 ⚠️ The Hugging Face column names were **not checked** before the first run — huggingface.co is not
 reachable from the development sandbox. The source finds the question column by name and fails

@@ -26,7 +26,8 @@ difference from the corpora ADR-022 is about.
 
 - Three new tables in Ilmi's Postgres: `asked_questions`, `asked_question_clusters`,
   `question_harvests` (migration `0009`). See [[question-bank]].
-- Sources: Islam Stack Exchange and published Hugging Face datasets (default `IslamQA/islamqa`).
+- Sources: Islam Stack Exchange and published Hugging Face datasets (default `minhalvp/islamqa`;
+  `IslamQA/islamqa`, the first choice, cannot be read through the dataset server — [[question-bank]]).
   The question text, a link and engagement numbers only — never an answer, never an author.
 - The harvest runs as a one-off ECS task on the `ilmi-server` image, started by
   `.github/workflows/harvest-questions.yml`, like the model comparison.

@@ -68,6 +68,12 @@ describe("question sources", () => {
     expect(JSON.stringify(item)).not.toContain("scholarly");
   });
 
+  it("does not mistake a config named default for a language", () => {
+    const row = { Question: "Can I combine prayers when travelling?" };
+    expect(huggingFaceItem("s", "default", "train", 0, row, pickColumns(row))!.language).toBeNull();
+    expect(huggingFaceItem("s", "ur", "train", 0, row, pickColumns(row))!.language).toBe("ur");
+  });
+
   it("fails loudly on a dataset with no question column rather than guessing", async () => {
     const get = async (u: string) =>
       u.includes("/splits") ? { splits: [{ config: "default", split: "train" }] } : { rows: [{ row_idx: 0, row: { text: "x" } }] };
