@@ -50,6 +50,12 @@ describe("question sources", () => {
     expect(urls[25]).toContain("page=1");
   });
 
+  it("fails rather than ending quietly when the quota runs out mid-walk", async () => {
+    const get = async () => ({ items: [{ question_id: 1, title: "Can I pray sitting?", creation_date: 5 }], has_more: true, quota_remaining: 0 });
+    const src = new StackExchangeSource("", get, noWait);
+    await expect((async () => { for await (const _ of src.collect(10)); })()).rejects.toThrow("quota exhausted");
+  });
+
   it("explains an empty Hugging Face answer instead of reporting zero rows", async () => {
     const src = new HuggingFaceSource("a/b", async () => ({ error: "viewer disabled" }), noWait);
     await expect((async () => { for await (const _ of src.collect(5)); })()).rejects.toThrow("viewer disabled");

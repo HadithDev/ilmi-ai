@@ -77,7 +77,11 @@ export class StackExchangeSource implements QuestionSource {
         fresh++;
         yield item;
       }
-      if (!data?.has_more || data?.quota_remaining === 0) break;
+      if (!data?.has_more) break;
+      // Stopping quietly here would look like a complete pass, and a complete
+      // pass deletes every stored question it did not see — most of the site.
+      // An exhausted quota is a failure: the harvest keeps what it has.
+      if (data?.quota_remaining === 0) throw new Error("Stack Exchange daily quota exhausted (300 a day per IP without a key)");
       if (page < MAX_ANONYMOUS_PAGE) {
         page++;
       } else {

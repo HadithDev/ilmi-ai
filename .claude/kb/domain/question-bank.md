@@ -36,7 +36,10 @@ or price), Ilmi's own conversations (too few users yet).
 
 ⚠️ **Stack Exchange serves no page past 25 without a key** (a 400, so 2,500 questions — the first
 harvest stopped exactly there). The source restarts at page 1 with `todate` set to the oldest
-question seen. A `STACKEXCHANGE_KEY` would lift the limit; none is set.
+question seen. A `STACKEXCHANGE_KEY` would lift the limit; none is set. A full pass is about 160
+requests of the 300 a day an IP gets, so **two full harvests in one UTC day run out**; a run that
+does fails the source (keeping what is stored) rather than counting as complete, which would
+delete every question it did not reach.
 
 ⚠️ **`IslamQA/islamqa` cannot be read through datasets-server**: it answers `SplitsNotFoundError`
 ("the split names could not be parsed from the dataset config", second harvest, 2026-12-17). The
