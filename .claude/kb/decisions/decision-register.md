@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Decision register
@@ -31,6 +31,7 @@ advocacy, not a decision record.
 | **GLM 5.4 writes the answers; the model choice lives in `infra/ecs/models.json` and is applied at deploy** | The 2026-12-12 comparison: generation is 83–86% of cost, GLM 5.4 kept Claude's careful shape and costs ~4x less ($0.28 vs $1.12 per 30 questions); the operator chose the best writer for hadith, not the cheapest. A console edit of a model is invisible to review | Opus 5.5's phrasing (scholar referral in 11 of 18 evidence answers vs 8); independence from OpenRouter providers; Urdu/Arabic judged by reading 30 questions, not a gold set; console edits of `MODEL_*` are overwritten at every deploy; a non-Claude model now writes religious answers. DeepSeek V4 Pro, Kimi K3.1 Pro rejected on style | [[adr-019-glm-writer-and-models-in-repo]] |
 | **Show the agent's real work trail live, and store it with the answer** | The operator asked (2026-12-13) for ChatGPT-style live progress in Ilmi and Muslim Tube that is "what it actually is doing", not hard-coded; the old `status` stages were replayed after planning and never stored | Raw model reasoning (could recall a hadith from memory, rule 2); a non-English trail; private model ids; per-round expander streaming; two prompts now emit a sentence more, unmeasured | [[adr-020-live-work-trail]] |
 | **The answer language comes from the question, not a picker** | The operator removed Muslim Tube's language picker on 2026-12-13: a reader who has just typed a sentence in Urdu should not have to say so again, and the English default is wrong for exactly the readers least likely to change it. Arabic and Urdu share a script and are told apart by the letters Urdu adds | Asking for an answer in a language you did not write in (Telegram's `/lang` is the last place that remains); accuracy on Arabic that quotes an Urdu or Persian word; transliteration, which reads as English. A model call to identify the language was rejected for a round trip on every question | [[adr-021-answer-language-from-the-question]] |
+| **Hadith Translation owns the source corpus and every new one; Ilmi holds derived data only; Muslim Tube keeps its own data** | The Qur'an exists twice (Hadith Translation, and Muslim Tube's own seeders); books, QUL and the question bank had no agreed home. Chosen 2026-12-13, settled 2026-12-17 with Muslim Tube's data left untouched | Importing a dataset straight into Ilmi (QUL included); speed for new corpora; a single Qur'an; Ilmi as the one API apps read from; one merged database | [[adr-022-one-writer-per-data-kind]] |
 
 ## Open questions, not yet decided
 

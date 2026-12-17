@@ -1,6 +1,6 @@
 ---
 title: Ingestion — how the corpus gets here
-updated: 2026-11-18
+updated: 2026-12-17
 ---
 
 # Ingestion
@@ -10,7 +10,9 @@ updated: 2026-11-18
 > below describing Cypher, bolt, `:Hadith` nodes or `NEO4J_*` configuration is a record of how this
 > used to work, not of how it works. See [[adr-012-retire-the-graph]].
 
-Everything in the graph is derived from the Hadith Translation system. Nothing is authored here.
+Everything here is derived from the Hadith Translation system. Nothing is authored here, and no
+source content is imported here from a third party either: a new corpus (a QUL dataset, a book,
+the question bank) is imported into Hadith Translation first. See [[adr-022-one-writer-per-data-kind]].
 Design reasoning for the trust model is in [[adr-005-epistemic-typing]]; the contract of record is
 `packages/contracts/src/ingestion.ts` and `scripture.ts`.
 
