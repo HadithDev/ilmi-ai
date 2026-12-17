@@ -4,7 +4,7 @@
  * everything it prints lands in that workflow's log.
  *
  *   HARVEST_LIMIT      questions per source per run (default 20000)
- *   HARVEST_THRESHOLD  cosine similarity to join a cluster (default 0.80, unmeasured)
+ *   HARVEST_THRESHOLD  cosine similarity to join a cluster (default 0.85; see domain/question-bank)
  *   HARVEST_DATASETS   comma-separated Hugging Face datasets (default IslamQA/islamqa)
  *   HARVEST_TOP        how many clusters to print (default 200)
  *   STACKEXCHANGE_KEY  optional; raises the Stack Exchange quota from 300 to 10,000 a day
@@ -31,7 +31,7 @@ const Env = z.object({
   OPENROUTER_API_KEY: z.string().min(1),
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
   HARVEST_LIMIT: z.coerce.number().int().positive().default(20_000),
-  HARVEST_THRESHOLD: z.coerce.number().min(0.5).max(0.99).default(0.8),
+  HARVEST_THRESHOLD: z.coerce.number().min(0.5).max(0.99).default(0.85),
   HARVEST_DATASETS: z.string().default("IslamQA/islamqa"),
   HARVEST_TOP: z.coerce.number().int().positive().max(2000).default(200),
   STACKEXCHANGE_KEY: z.string().default(""),

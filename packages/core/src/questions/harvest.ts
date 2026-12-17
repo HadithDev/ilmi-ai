@@ -15,9 +15,8 @@ export interface HarvestOptions {
   /** Per source, per run. Stops a misbehaving source from filling the table. */
   sourceLimit: number;
   /**
-   * Cosine similarity at which a question joins a cluster's leader. 0.80 for
-   * bge-m3 is a starting guess, not a measurement — the run prints the pairs
-   * either side of it so it can be tuned (domain/question-bank).
+   * Cosine similarity at which a question joins a cluster's leader. The run
+   * prints the joins nearest it so it can be tuned (domain/question-bank).
    */
   threshold: number;
   log?: (line: string) => void;

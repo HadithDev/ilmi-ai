@@ -182,7 +182,7 @@ Start it by committing a change to `.github/harvest-request.json` on `main`:
 { "limit": "", "threshold": "", "datasets": "", "top": "200" }
 ```
 
-Blank keeps the default (20,000 per source, 0.80, `IslamQA/islamqa`, 200). Or Actions, "Harvest
+Blank keeps the default (20,000 per source, 0.85, `IslamQA/islamqa`, 200). Or Actions, "Harvest
 questions", Run workflow. Each run replaces the clusters; questions are upserted, so re-running is
 safe. Cost: under a cent of embeddings.
 
