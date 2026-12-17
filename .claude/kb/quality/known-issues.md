@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Known issues
@@ -31,6 +31,14 @@ Darussalam gradings are available from sunnah.com for both books but need a rich
 visibly in their own wording. For fiqh across four madhahib, mostly they will not. Phase C2.
 
 ## High
+
+### QUL tafsir licences are unconfirmed
+
+[[adr-024-tafsir-lives-in-ilmi]] imports QUL's tafsir into Ilmi. Every one of 40 key QUL resources
+sampled on 2026-12-12 was marked "Licence not yet confirmed", which QUL treats as all rights
+reserved. Importing for internal derivation and quoting sections in public answers are different
+questions. **Do:** confirm each edition's licence with its publisher before it is served. High
+because it blocks serving, not importing.
 
 ### The gold set scores 1.000 over nothing
 Four placeholder entries with empty expectation lists, and `recallAtK` **rewards** an empty `must`.

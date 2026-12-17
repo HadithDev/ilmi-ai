@@ -10,9 +10,11 @@ updated: 2026-12-17
 > below describing Cypher, bolt, `:Hadith` nodes or `NEO4J_*` configuration is a record of how this
 > used to work, not of how it works. See [[adr-012-retire-the-graph]].
 
-Everything here is derived from the Hadith Translation system. Nothing is authored here, and no
-source content is imported here from a third party either: a new corpus (a QUL dataset, a book,
-the question bank) is imported into Hadith Translation first. See [[adr-022-one-writer-per-data-kind]].
+Hadith and the Qur'an are derived from the Hadith Translation system. **Tafsir is the exception**:
+it is imported straight into Ilmi, from QUL and from Hadith Translation's 15 editions
+([[adr-024-tafsir-lives-in-ilmi]], not built). Nothing is authored here either way. Books go to
+Hadith Translation first ([[adr-022-one-writer-per-data-kind]]); the question bank lives here
+(ADR-023).
 Design reasoning for the trust model is in [[adr-005-epistemic-typing]]; the contract of record is
 `packages/contracts/src/ingestion.ts` and `scripture.ts`.
 
