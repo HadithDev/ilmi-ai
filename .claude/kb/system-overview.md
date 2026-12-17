@@ -51,7 +51,7 @@ apps/server ──► router ──► retrieval (Qdrant → gate → Postgres h
      ▲                                                                                    │
   web · telegram · muslimtube channels  ◄─────────────────────────────────────────────────┘
 
-Postgres: narrations, enrichment output, accounts, conversations, feedback  ← the source of truth here
+Postgres: narrations, enrichment output, accounts, conversations, feedback, question bank  ← the source of truth here
 Qdrant:   vectors only                                                      ← derived, rebuildable from Postgres
 ```
 

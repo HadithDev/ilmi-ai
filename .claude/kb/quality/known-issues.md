@@ -99,6 +99,12 @@ a verse finds nothing — which is the qawwam case.
 
 ## Medium
 
+### The question bank's cluster threshold is unmeasured
+`HARVEST_THRESHOLD` is 0.80 for bge-m3 by judgement, not measurement ([[question-bank]]). Too low merges
+different questions into one cluster and the ranking overstates them; too high splits paraphrases and
+understates them. Nothing fails either way. Fix: read the borderline joins each run prints, hand-check
+50 pairs, and set it from that.
+
 ### The router is unmeasured
 Every message is classified by a Haiku router before anything is searched ([[adr-017-route-before-retrieving]]):
 `chat`, `general` or `evidence`. There is no labelled routing set — the gold set has no route
