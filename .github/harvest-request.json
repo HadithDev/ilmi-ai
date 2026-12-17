@@ -1,1 +1,1 @@
-{ "limit": "", "threshold": "", "datasets": "IslamQA/islamqa,minhalvp/islamqa", "top": "200" }
+{ "limit": "", "threshold": "", "datasets": "", "top": "200" }
