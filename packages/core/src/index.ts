@@ -20,3 +20,4 @@ export * from "./agent/index.ts";
 export * from "./vectors/index.ts";
 export * from "./rerank/index.ts";
 export * from "./corpus/index.ts";
+export * from "./questions/index.ts";
