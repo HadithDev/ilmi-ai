@@ -76,6 +76,8 @@ log("info", "enrichment worker started", {
   chapter: env.ENRICH_CHAPTER ?? "all",
   concurrency: env.ENRICH_CONCURRENCY,
   limit: env.ENRICH_LIMIT ?? "none",
+  loopSeconds: env.ENRICH_LOOP_SECONDS ?? "one pass",
+  settleSeconds: env.ENRICH_LOOP_SECONDS ? (env.ENRICH_SETTLE_SECONDS ?? 600) : (env.ENRICH_SETTLE_SECONDS ?? 0),
 });
 
 /** How many narrations are fetched per round. */
@@ -172,63 +174,77 @@ async function one(row: Awaited<ReturnType<typeof hadithNeedingEnrichment>>[numb
   }
 }
 
-try {
-  for (;;) {
-    const remaining = env.ENRICH_LIMIT ? env.ENRICH_LIMIT - enriched : PAGE;
-    if (remaining <= 0) break;
+/**
+ * In loop mode, how long a narration must be quiet before it is enriched.
+ * Unset for a one-off run, which enriches whatever is outstanding now.
+ */
+const settledSeconds = env.ENRICH_LOOP_SECONDS
+  ? (env.ENRICH_SETTLE_SECONDS ?? 600)
+  : env.ENRICH_SETTLE_SECONDS;
 
-    const rows = await hadithNeedingEnrichment(db, {
-      ...(env.ENRICH_COLLECTION ? { collection: env.ENRICH_COLLECTION } : {}),
-      ...(env.ENRICH_CHAPTER ? { chapterMatch: env.ENRICH_CHAPTER } : {}),
-      version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
-      limit: Math.min(PAGE, remaining),
-      // Skip this run's failures in SQL, so the page moves on rather than
-      // returning the same wall of poison rows forever.
-      ...(failedIds.size > 0 ? { exclude: [...failedIds] } : {}),
-    });
-    if (rows.length === 0) break;
+/** One pass over everything outstanding. */
+async function pass(): Promise<void> {
+    for (;;) {
+      const remaining = env.ENRICH_LIMIT ? env.ENRICH_LIMIT - enriched : PAGE;
+      if (remaining <= 0) break;
 
-    // Every row already tried this run means another page would be the same
-    // page, so stop rather than spin.
-    //
-    // Two different situations reach here and the message must not conflate
-    // them. Normally it means the remainder are failing. Under ENRICH_FORCE it
-    // means the opposite — selection ignores the version marker, so a narration
-    // that was just enriched successfully is selected again forever, and this
-    // guard is the only thing that ends the run.
-    const fresh = rows.filter((r) => !attempted.has(r.hadithId));
-    if (fresh.length === 0) {
-      log(env.ENRICH_FORCE ? "info" : "warn", env.ENRICH_FORCE
-        ? "stopping: every selected narration has been processed this run"
-        : "stopping: every remaining narration already failed this run", {
-        enriched,
-        failed,
+      const rows = await hadithNeedingEnrichment(db, {
+        ...(env.ENRICH_COLLECTION ? { collection: env.ENRICH_COLLECTION } : {}),
+        ...(env.ENRICH_CHAPTER ? { chapterMatch: env.ENRICH_CHAPTER } : {}),
+        version: env.ENRICH_FORCE ? "__force__" : ENRICHMENT_VERSION,
+        ...(settledSeconds !== undefined ? { settledSeconds } : {}),
+        limit: Math.min(PAGE, remaining),
+        // Skip this run's failures in SQL, so the page moves on rather than
+        // returning the same wall of poison rows forever.
+        ...(failedIds.size > 0 ? { exclude: [...failedIds] } : {}),
       });
-      break;
+      if (rows.length === 0) break;
+
+      // Every row already tried this run means another page would be the same
+      // page, so stop rather than spin.
+      //
+      // Two different situations reach here and the message must not conflate
+      // them. Normally it means the remainder are failing. Under ENRICH_FORCE it
+      // means the opposite — selection ignores the version marker, so a narration
+      // that was just enriched successfully is selected again forever, and this
+      // guard is the only thing that ends the run.
+      const fresh = rows.filter((r) => !attempted.has(r.hadithId));
+      if (fresh.length === 0) {
+        log(env.ENRICH_FORCE ? "info" : "warn", env.ENRICH_FORCE
+          ? "stopping: every selected narration has been processed this run"
+          : "stopping: every remaining narration already failed this run", {
+          enriched,
+          failed,
+        });
+        break;
+      }
+
+      // Bounded concurrency over the page. A failure takes its own narration
+      // down and nothing else — the version marker means it is simply re-selected
+      // next run, so there is no partial state to unwind.
+      for (let i = 0; i < fresh.length; i += env.ENRICH_CONCURRENCY) {
+        const slice = fresh.slice(i, i + env.ENRICH_CONCURRENCY);
+        for (const row of slice) attempted.add(row.hadithId);
+        const results = await Promise.allSettled(slice.map(one));
+        for (const [j, r] of results.entries()) {
+          if (r.status === "rejected") {
+            failed += 1;
+            const reason = String(r.reason?.message ?? r.reason).split(/[:(]/)[0]!.trim();
+            failures.set(reason, (failures.get(reason) ?? 0) + 1);
+            failedIds.add(slice[j]!.hadithId);
+            log("error", "enrichment failed", {
+              hadithId: slice[j]!.hadithId,
+              error: String(r.reason?.message ?? r.reason).slice(0, 200),
+            });
+          }
+        }
+        log("info", "progress", { enriched, failed, vectors });
+      }
     }
 
-    // Bounded concurrency over the page. A failure takes its own narration
-    // down and nothing else — the version marker means it is simply re-selected
-    // next run, so there is no partial state to unwind.
-    for (let i = 0; i < fresh.length; i += env.ENRICH_CONCURRENCY) {
-      const slice = fresh.slice(i, i + env.ENRICH_CONCURRENCY);
-      for (const row of slice) attempted.add(row.hadithId);
-      const results = await Promise.allSettled(slice.map(one));
-      for (const [j, r] of results.entries()) {
-        if (r.status === "rejected") {
-          failed += 1;
-          const reason = String(r.reason?.message ?? r.reason).split(/[:(]/)[0]!.trim();
-          failures.set(reason, (failures.get(reason) ?? 0) + 1);
-          failedIds.add(slice[j]!.hadithId);
-          log("error", "enrichment failed", {
-            hadithId: slice[j]!.hadithId,
-            error: String(r.reason?.message ?? r.reason).slice(0, 200),
-          });
-        }
-      }
-      log("info", "progress", { enriched, failed, vectors });
-    }
-  }
+  // A quiet pass in loop mode is the normal case, every few minutes; saying so
+  // each time would bury the passes that did something.
+  if (env.ENRICH_LOOP_SECONDS && enriched === 0 && failed === 0) return;
 
   log("info", "run complete", {
     enriched,
@@ -237,6 +253,35 @@ try {
     vectorsPerHadith: enriched > 0 ? Math.round(vectors / enriched) : 0,
     failureReasons: Object.fromEntries(failures),
   });
+}
+
+// ECS stops a task with SIGTERM. Finish the narrations in flight rather than
+// dying between the vector write and the marker — that order is safe either
+// way, but a clean stop costs nothing and avoids redoing them.
+let stopping = false;
+process.on("SIGTERM", () => {
+  stopping = true;
+  log("info", "stopping after the current pass");
+});
+
+try {
+  for (;;) {
+    await pass();
+    if (!env.ENRICH_LOOP_SECONDS || stopping) break;
+
+    // Each pass starts clean. A narration that failed last pass is tried
+    // again — the cause (a rate limit, a provider outage) has usually passed,
+    // and the in-pass guards still stop it spinning within one pass.
+    attempted.clear();
+    failedIds.clear();
+    failures.clear();
+    enriched = 0;
+    failed = 0;
+    vectors = 0;
+
+    await new Promise((r) => setTimeout(r, env.ENRICH_LOOP_SECONDS! * 1000));
+    if (stopping) break;
+  }
 } finally {
   await closeDb();
 }

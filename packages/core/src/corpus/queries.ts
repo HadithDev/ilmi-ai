@@ -92,6 +92,16 @@ export async function hadithNeedingEnrichment(
      * 17,015 narrations still to do. The run reported "complete".
      */
     exclude?: readonly string[];
+    /**
+     * Only narrations none of whose languages changed in the last N seconds.
+     *
+     * For the continuous worker. A correction upstream usually lands as two or
+     * three translation events seconds apart, and enrichment reads every
+     * language at once — enriching on the first of them pays for a model call
+     * the next one invalidates. Waiting until the narration has been quiet for
+     * a few minutes pays once. Unset (the one-off run) means no wait.
+     */
+    settledSeconds?: number;
   },
 ): Promise<EnrichmentCandidate[]> {
   const rows = await db.execute<{
@@ -130,6 +140,8 @@ export async function hadithNeedingEnrichment(
        AND (h.enrichment_version IS DISTINCT FROM ${options.version})
        ${excludeClause("h.hadith_id", options.exclude ?? [])}
      GROUP BY h.hadith_id
+    HAVING ${options.settledSeconds ?? null}::int IS NULL
+        OR max(t.updated_at) < now() - make_interval(secs => ${options.settledSeconds ?? null}::int)
      ORDER BY h.hadith_id
      LIMIT ${options.limit}
   `);

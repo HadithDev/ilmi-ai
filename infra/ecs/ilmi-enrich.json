@@ -37,6 +37,10 @@
           "value": "6"
         },
         {
+          "name": "ENRICH_LOOP_SECONDS",
+          "value": "300"
+        },
+        {
           "name": "QDRANT_URL",
           "value": "http://qdrant.ilmi.internal:6333"
         }

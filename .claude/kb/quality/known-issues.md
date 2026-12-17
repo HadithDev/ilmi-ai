@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Known issues
@@ -68,15 +68,14 @@ Worth keeping as a technique: **a service event is a read channel into a secret 
 lengths only, and it also catches `NEO4J_AUTH` set to a bare password and `NEO4J_AUTH` disagreeing
 with `NEO4J_PASSWORD`.
 
-### `PUBLICATION_ILMI_QUEUE_URL` is unset
-Set in no task definition, so `destinations.js` resolves the ilmi destination `enabled: false` and
-`outbox.enqueue` **writes nothing while reporting success**. Upstream's
-`scripts/ops/ilmi-sync-wire-up.sh set-env` does it — but only once `publication/` is in the deployed
-image, or it switches on a code path that is not there.
-
-### Upstream `publication/` is uncommitted
-1,732 lines untracked in the Hadith Translation working tree, with the Ilmi sync service on top. One
-`git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
+### `PUBLICATION_ILMI_QUEUE_URL` is unset where it matters
+Measured 2026-12-10: it is set on `hadith-relay` (which sends) and on `ilmi-ingest` (as
+`SQS_QUEUE_URL`), but **not on `hadith-api` or `hadith-media-check`**, the two services that write
+outbox rows. There, `destinations.js` resolves the ilmi destination `enabled: false` and nothing is
+enqueued. So since the last operator sync on 2026-11-21, no correction has reached Ilmi: 12,368
+translations were a version behind and 175 were missing. Upstream's
+`scripts/ops/ilmi-sync-wire-up.sh set-env` sets it on both services. Remove this entry once that
+has run.
 
 ### Retrieval has no traversal or reranker
 Vector fusion is the whole ranking for `concise` answers; `detailed` adds kitab/narrator traversal
