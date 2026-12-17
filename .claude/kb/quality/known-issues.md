@@ -32,6 +32,14 @@ visibly in their own wording. For fiqh across four madhahib, mostly they will no
 
 ## High
 
+### QUL tafsir licences are unconfirmed
+
+[[adr-024-tafsir-lives-in-ilmi]] imports QUL's tafsir into Ilmi. Every one of 40 key QUL resources
+sampled on 2026-12-12 was marked "Licence not yet confirmed", which QUL treats as all rights
+reserved. Importing for internal derivation and quoting sections in public answers are different
+questions. **Do:** confirm each edition's licence with its publisher before it is served. High
+because it blocks serving, not importing.
+
 ### The gold set scores 1.000 over nothing
 Four placeholder entries with empty expectation lists, and `recallAtK` **rewards** an empty `must`.
 So Phase B's baseline is a perfect score by construction — the worst possible starting point for a
@@ -89,6 +97,12 @@ reranker over the top 20 is probably the largest precision win still available.
 a verse finds nothing — which is the qawwam case.
 
 ## Medium
+
+### The question bank's cluster threshold is unmeasured
+`HARVEST_THRESHOLD` is 0.80 for bge-m3 by judgement, not measurement ([[question-bank]]). Too low merges
+different questions into one cluster and the ranking overstates them; too high splits paraphrases and
+understates them. Nothing fails either way. Fix: read the borderline joins each run prints, hand-check
+50 pairs, and set it from that.
 
 ### The router is unmeasured
 Every message is classified by a Haiku router before anything is searched ([[adr-017-route-before-retrieving]]):

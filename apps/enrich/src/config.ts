@@ -71,7 +71,7 @@ const EnvSchema = z.object({
    * text: a correction clears the narration's enrichment marker on arrival
    * (corpus/upsert.ts), and without something polling for that the new wording
    * sits in Postgres while retrieval keeps matching vectors derived from the
-   * old. See adr-023.
+   * old. See adr-025.
    */
   ENRICH_LOOP_SECONDS: z.coerce.number().int().positive().optional(),
 

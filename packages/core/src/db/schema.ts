@@ -23,6 +23,8 @@ import {
   pgTable,
   primaryKey,
   integer,
+  real,
+  serial,
   vector,
   text,
   timestamp,
@@ -30,6 +32,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Accounts
@@ -374,6 +377,68 @@ export const hadithNarrators = pgTable(
     index("hadith_narrators_narrator_idx").on(table.narratorId),
   ],
 );
+
+/**
+ * The question bank (adr-021): what Muslims ask on other platforms, grouped
+ * into clusters of the same question and ranked. Other people's questions,
+ * never sources — nothing in retrieval reads these, and no answer may cite
+ * them. Rebuilt by re-running the harvest, so as disposable as the rest.
+ */
+export const askedQuestionClusters = pgTable(
+  "asked_question_clusters",
+  {
+    id: serial("id").primaryKey(),
+    /** 1 = most asked. Rewritten on every harvest. */
+    rank: integer("rank").notNull(),
+    /** The most engaged member's wording. */
+    canonical: text("canonical").notNull(),
+    languages: text("languages").array().notNull(),
+    topics: text("topics").array().notNull().default(sql`'{}'::text[]`),
+    size: integer("size").notNull(),
+    sources: integer("sources").notNull(),
+    popularity: real("popularity").notNull(),
+    firstAsked: timestamp("first_asked", { withTimezone: true }),
+    lastAsked: timestamp("last_asked", { withTimezone: true }),
+  },
+  (table) => [index("asked_question_clusters_rank_idx").on(table.rank)],
+);
+
+export const askedQuestions = pgTable(
+  "asked_questions",
+  {
+    id: serial("id").primaryKey(),
+    /** `stackexchange` or `huggingface:<dataset>`. */
+    source: text("source").notNull(),
+    sourceId: text("source_id").notNull(),
+    url: text("url"),
+    /** The question only. A copied answer is never stored. No author either. */
+    question: text("question").notNull(),
+    language: varchar("language", { length: 8 }).notNull(),
+    topics: text("topics").array().notNull().default(sql`'{}'::text[]`),
+    askedAt: timestamp("asked_at", { withTimezone: true }),
+    score: integer("score"),
+    answers: integer("answers"),
+    views: integer("views"),
+    /** 0..1, percentile within its own source — sources are not comparable raw. */
+    engagement: real("engagement").notNull().default(0),
+    clusterId: integer("cluster_id").references(() => askedQuestionClusters.id, { onDelete: "set null" }),
+    /** Cosine similarity to its cluster's leader. */
+    similarity: real("similarity"),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("asked_questions_source_idx").on(table.source, table.sourceId),
+    index("asked_questions_cluster_idx").on(table.clusterId),
+  ],
+);
+
+export const questionHarvests = pgTable("question_harvests", {
+  id: serial("id").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  report: jsonb("report"),
+  error: text("error"),
+});
 
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;

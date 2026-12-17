@@ -125,7 +125,7 @@ no-op.
 every narration whose `enrichment_version` is not current, as long as none of its languages changed
 in the last `ENRICH_SETTLE_SECONDS` (600 by default). That covers both new arrivals and corrections:
 applying a newer version upstream clears the marker (`corpus/upsert.ts`), and the pass clears the
-old vectors before writing new ones. See [[adr-023-continuous-enrichment]], which superseded the
+old vectors before writing new ones. See [[adr-025-continuous-enrichment]], which superseded the
 book-scoped trigger in [[adr-010-book-scoped-enrichment]].
 
 Without `ENRICH_LOOP_SECONDS` the worker makes one pass and exits. Use that for a scoped one-off

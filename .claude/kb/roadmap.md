@@ -1,6 +1,6 @@
 ---
 title: Roadmap — the phases, and what not to build yet
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Roadmap
@@ -45,7 +45,7 @@ than asserted.
 
 | | Task | Done when |
 |---|---|---|
-| **B1** | Gold set — 50 questions, three languages, each paired with what should answer it | A recall number means something. [[evaluation]] |
+| **B1** | Gold set — 50 questions, three languages, each paired with what should answer it. Candidate questions now come from the [[question-bank]] (built 2026-12-17); pairing them with sources still needs a qualified reviewer | A recall number means something. [[evaluation]] |
 | **B2** | Hybrid retrieval — vector per kind, full-text, kitab traversal, rank fusion, tier gate | hit rate > 0.85 on B1 · tier leakage zero |
 | ~~**B3**~~ | ~~The agent~~ — **done, unmeasured** | ✅ Router (chat / general / evidence), query rewriting, conversation history, concise and detailed depth with reflection rounds and traversal on detailed, a second search for a `partial` concise answer, a quotation check with one rewrite, and per-job model overrides with a side-by-side comparison workflow ([[adr-017-route-before-retrieving]] · [[adr-018-open-models-per-job]] · [[retrieval]]). Built and deployed 2026-12-12. Models switched 2026-12-13: GLM 5.4 writes, open deciders, Claude as fallback, set in `infra/ecs/models.json` ([[adr-019-glm-writer-and-models-in-repo]]); compared on 30 questions by reading, not a gold set. ❌ Still unmeasured: none of it has been scored against a gold set, and the router has no labelled routes (B1) |
 | **B4** | Load the isnad — 2,875 narrators and 34,153 links already scraped | A narration shows its chain; narrator traversal works |
@@ -66,6 +66,7 @@ list, so today's baseline is a perfect score over nothing. Fix that first; see [
 | **C1** | Book corpus model — Book, Author, Edition, Passage with page-exact addressing | A book citation names a page a researcher can open |
 | **C2** | **Positions as first-class objects** — `Issue`, `Position`, `HELD_BY` a school or scholar | "What do the four schools say about X" is a query, not a hope |
 | **C3** | Review path for books | A book's provenance and review state are explicit, not assumed |
+| **C4** | Tafsir corpus owned here — table and projection, QUL importer keeping the raw files, one-off copy of Hadith Translation's 15 editions, retrieval over tafsir | Ilmi cites a named mufassir's section; Muslim Tube could read tafsir from Ilmi. [[adr-024-tafsir-lives-in-ilmi]] |
 
 **C2 is the one worth thinking about early even though it is built last**, because what it needs
 from the data may change what enrichment should extract — and re-enriching is cheap only while the

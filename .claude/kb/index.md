@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Ilmi AI — knowledge base
@@ -37,6 +37,7 @@ does not serve the current phase does not go in.
 | [[library]] | What the corpus holds, and the page that shows it |
 | [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
 | [[channels]] | How another product asks a question, and who owns the conversation |
+| [[question-bank]] | What Muslims ask on other platforms, ranked — and why answers never read it |
 
 ## Delivery
 
@@ -68,7 +69,7 @@ does not serve the current phase does not go in.
 | [[adr-007-citation-union]] | Citation as a union, admitting what it does not know |
 | [[adr-008-provider-port]] | One provider port for chat and embeddings |
 | [[adr-009-corpus-enrichment-profiles]] | Enrichment depth scales inversely with corpus size |
-| [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event |
+| [[adr-010-book-scoped-enrichment]] | Book-scoped enrichment, triggered by a completion event (trigger superseded by ADR-025) |
 | [[adr-011-vector-store-split]] | Vectors move to pgvector; the graph keeps what a citation is made of |
 | [[adr-012-retire-the-graph]] | **Supersedes 002 and 011.** Postgres is the corpus, Qdrant the index, Neo4j is gone |
 | [[adr-013-external-channel-subjects]] | Channels own their users; Ilmi stores an opaque, namespaced subject |
@@ -78,6 +79,8 @@ does not serve the current phase does not go in.
 | [[adr-017-route-before-retrieving]] | A Haiku router picks chat / general / evidence before any search; depth is concise or detailed |
 | [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison, Claude as fallback |
 | [[adr-019-glm-writer-and-models-in-repo]] | GLM 5.4 writes the answers; the model per step is set in `infra/ecs/models.json` and applied at deploy |
+| [[adr-023-question-bank-in-ilmi]] | The harvested question bank lives in Ilmi's Postgres, never in a vector index; carved out of ADR-022 |
+| [[adr-025-continuous-enrichment]] | Enrichment runs continuously, polling for narrations a correction invalidated; supersedes ADR-010's trigger |
 
 ## Related
 

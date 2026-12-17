@@ -1,11 +1,11 @@
 ---
-title: "ADR-023 — Enrichment runs continuously, polling for invalidated narrations"
+title: "ADR-025 — Enrichment runs continuously, polling for invalidated narrations"
 updated: 2026-12-17
 status: accepted
 supersedes: the trigger in adr-010 (book-scoped enrichment)
 ---
 
-# ADR-023 — Continuous enrichment
+# ADR-025 — Continuous enrichment
 
 ## Context
 
