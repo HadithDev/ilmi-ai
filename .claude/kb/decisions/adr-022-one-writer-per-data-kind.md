@@ -1,13 +1,16 @@
 ---
 title: "ADR-022: Hadith Translation owns the source corpus; Ilmi holds derived data only"
 updated: 2026-12-17
-status: accepted · the question bank carved out by adr-023
+status: accepted · question bank carved out by adr-023, tafsir part superseded by ADR-024
 ---
 
 # ADR-022 — Who owns which data
 
 > **The question bank is the exception:** the operator chose on 2026-12-17 to keep it in Ilmi.
 > See [[adr-023-question-bank-in-ilmi]].
+>
+> **Tafsir part superseded by [[adr-024-tafsir-lives-in-ilmi]]** (2026-12-17): tafsir, QUL's
+> included, is imported into Ilmi's own database, and Muslim Tube takes tafsir from Ilmi.
 
 The same decision is recorded in Hadith Translation and here. The canonical copy is ADR-018 in the
 Hadith Translation backend repository (`docs/kb/decisions/adr-018-one-writer-per-data-kind.md`);
