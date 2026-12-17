@@ -100,7 +100,8 @@ a verse finds nothing — which is the qawwam case.
 ## Medium
 
 ### The question bank's cluster threshold is unmeasured
-`HARVEST_THRESHOLD` is 0.80 for bge-m3 by judgement, not measurement ([[question-bank]]). Too low merges
+`HARVEST_THRESHOLD` is 0.85 for bge-m3 by judgement, not measurement ([[question-bank]]); 0.80 was
+read and found too loose on the first harvest. Too low merges
 different questions into one cluster and the ranking overstates them; too high splits paraphrases and
 understates them. Nothing fails either way. Fix: read the borderline joins each run prints, hand-check
 50 pairs, and set it from that.

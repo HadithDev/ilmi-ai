@@ -28,11 +28,18 @@ which are their work, so only the question and a link are kept.
 
 | Source | `source` | Popularity signal | Licence |
 |---|---|---|---|
-| Islam Stack Exchange, most-voted first | `stackexchange` | views, else votes and answers | CC BY-SA, link kept |
+| Islam Stack Exchange, newest first back to the start | `stackexchange` | views, else votes and answers | CC BY-SA, link kept |
 | Hugging Face datasets via datasets-server (default `IslamQA/islamqa`) | `huggingface:<dataset>` | none — every row counts as an asker | per dataset card |
 
 **Not collected, on purpose:** Reddit (free API is non-commercial only), Quora, X and TikTok (terms
 or price), Ilmi's own conversations (too few users yet).
+
+⚠️ **Stack Exchange serves no page past 25 without a key** (a 400, so 2,500 questions — the first
+harvest stopped exactly there). The source restarts at page 1 with `todate` set to the oldest
+question seen. A `STACKEXCHANGE_KEY` would lift the limit; none is set.
+
+⚠️ The first harvest got **0 rows from `IslamQA/islamqa`, with no error** — the dataset server's
+answer was not checked. An empty answer now fails the source with what the server said.
 
 ⚠️ The Hugging Face column names were **not checked** before the first run — huggingface.co is not
 reachable from the development sandbox. The source finds the question column by name and fails
@@ -55,12 +62,16 @@ replaced in one transaction, so a reader sees the old ranking until the new one 
 percentile *within* the question's source, 0..1, because Stack Exchange views and a dataset with no
 numbers cannot be compared raw; a source with no numbers gives everyone 0.5.
 
-### The threshold is a guess
+### The threshold
 
-`HARVEST_THRESHOLD` defaults to **0.80, unmeasured**. For bge-m3 the only measured reference
-points are 0.829 for the same text across languages and 0.505 for an unrelated sentence
-([[enrichment]]). Every run prints the 20 joins nearest the threshold: if those are different
-questions, raise it; if obvious paraphrases sit apart in the top list, lower it.
+`HARVEST_THRESHOLD` defaults to **0.85**. It started at 0.80, a guess from the only bge-m3 reference
+points measured ([[enrichment]]: 0.829 for the same text across languages, 0.505 for an unrelated
+sentence). The first live harvest (2026-12-17, 2,500 Stack Exchange questions) showed 0.80 too
+loose: of the 20 joins between 0.800 and 0.807, most were different questions read side by side —
+"is forbidding the halal shirk?" under "what is shirk?", "praying while driving" under "praying on a
+plane", "may a woman pray during menses" under "may she recite Qur'an during menses". 0.85 is the
+next guess, not a measurement. Every run prints the 20 joins nearest the threshold: if those are
+different questions, raise it; if obvious paraphrases sit apart in the top list, lower it.
 
 ## Running it
 

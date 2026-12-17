@@ -34,12 +34,19 @@ export const fetchJson: FetchJson = async (url) => {
 };
 
 /**
- * Islam Stack Exchange, most-voted first.
+ * Islam Stack Exchange, newest first, walked back in time.
  *
  * View counts are why this source is worth having: no other source says so
- * directly how many people wanted an answer. Without a key the API allows 300
- * requests a day per IP, enough for the whole site at 100 a page. The API's
- * `backoff` field is an order, not advice — ignoring it gets the IP throttled.
+ * directly how many people wanted an answer. Ranking is ours, so the order of
+ * collection does not matter — only that it reaches every question.
+ *
+ * ⚠️ Without a key the API refuses any page past 25 with a 400 (2,500
+ * questions). The first live harvest, 2026-12-17, stopped exactly there. So
+ * after page 25 the walk restarts at page 1 with `todate` set to the oldest
+ * question seen, and ids already yielded are skipped. Newest-first by creation
+ * date always moves on; votes would not, because thousands share a score.
+ * About 170 requests cover the site, inside the 300 a day allowed per IP.
+ * The API's `backoff` field is an order, not advice.
  */
 export class StackExchangeSource implements QuestionSource {
   readonly name = "stackexchange";
@@ -50,26 +57,42 @@ export class StackExchangeSource implements QuestionSource {
   ) {}
 
   async *collect(limit: number): AsyncGenerator<CollectedQuestion> {
-    let yielded = 0;
-    for (let page = 1; yielded < limit; page++) {
+    const seen = new Set<string>();
+    let todate: number | null = null;
+    let page = 1;
+    while (seen.size < limit) {
       const params = new URLSearchParams({
-        site: "islam", order: "desc", sort: "votes", pagesize: "100", page: String(page),
+        site: "islam", order: "desc", sort: "creation", pagesize: "100", page: String(page),
       });
+      if (todate !== null) params.set("todate", String(todate));
       if (this.key) params.set("key", this.key);
       const data = await this.get(`https://api.stackexchange.com/2.3/questions?${params}`);
+      let oldest: number | null = null;
+      let fresh = 0;
       for (const q of data?.items ?? []) {
-        if (yielded >= limit) break;
+        if (typeof q?.creation_date === "number") oldest = oldest === null ? q.creation_date : Math.min(oldest, q.creation_date);
         const item = stackExchangeItem(q);
-        if (item) {
-          yielded++;
-          yield item;
-        }
+        if (!item || seen.has(item.sourceId) || seen.size >= limit) continue;
+        seen.add(item.sourceId);
+        fresh++;
+        yield item;
       }
       if (!data?.has_more || data?.quota_remaining === 0) break;
+      if (page < MAX_ANONYMOUS_PAGE) {
+        page++;
+      } else {
+        // A restart that finds nothing new would loop forever; stop instead.
+        if (oldest === null || (todate !== null && oldest >= todate && fresh === 0)) break;
+        todate = oldest;
+        page = 1;
+      }
       await this.wait(Math.max(PAGE_PAUSE_MS, (Number(data?.backoff) || 0) * 1000));
     }
   }
 }
+
+/** The last page the Stack Exchange API serves without a key or token. */
+export const MAX_ANONYMOUS_PAGE = 25;
 
 export function stackExchangeItem(q: any): CollectedQuestion | null {
   if (!q?.question_id || !q?.title) return null;
@@ -112,15 +135,23 @@ export class HuggingFaceSource implements QuestionSource {
   async *collect(limit: number): AsyncGenerator<CollectedQuestion> {
     const base = "https://datasets-server.huggingface.co";
     const splits = await this.get(`${base}/splits?dataset=${encodeURIComponent(this.dataset)}`);
+    // The first live harvest (2026-12-17) collected 0 rows here and reported
+    // no error. An empty answer is a failure to explain, not an empty dataset.
+    if (!splits?.splits?.length) {
+      throw new Error(`datasets-server lists no splits: ${JSON.stringify(splits).slice(0, 300)}`);
+    }
     let yielded = 0;
-    for (const { config, split } of splits?.splits ?? []) {
+    for (const { config, split } of splits.splits) {
       for (let offset = 0; yielded < limit; offset += 100) {
         const params = new URLSearchParams({
           dataset: this.dataset, config, split, offset: String(offset), length: "100",
         });
         const page = await this.get(`${base}/rows?${params}`);
         const rows: any[] = page?.rows ?? [];
-        if (!rows.length) break;
+        if (!rows.length) {
+          if (offset === 0) throw new Error(`${config}/${split} returned no rows: ${JSON.stringify(page).slice(0, 300)}`);
+          break;
+        }
         const columns = pickColumns(rows[0]?.row ?? {});
         if (!columns.question) {
           throw new Error(

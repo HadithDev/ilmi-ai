@@ -18,8 +18,8 @@ describe("question sources", () => {
   it("pages Stack Exchange until has_more is false, and obeys backoff", async () => {
     const waits: number[] = [];
     const pages = [
-      { items: [{ question_id: 1, title: "Can I pray sitting?" }], has_more: true, backoff: 5 },
-      { items: [{ question_id: 2, title: "Is zakat due on a car?" }], has_more: false },
+      { items: [{ question_id: 1, title: "Can I pray sitting?", creation_date: 200 }], has_more: true, backoff: 5 },
+      { items: [{ question_id: 2, title: "Is zakat due on a car?", creation_date: 100 }], has_more: false },
     ];
     const urls: string[] = [];
     const src = new StackExchangeSource("", async (u) => (urls.push(u), pages.shift()), async (ms) => void waits.push(ms));
@@ -28,6 +28,31 @@ describe("question sources", () => {
     expect(got).toEqual(["1", "2"]);
     expect(waits).toEqual([5000]);
     expect(urls[1]).toContain("page=2");
+  });
+
+  it("restarts at page 1 with todate after page 25, skipping repeats", async () => {
+    const urls: string[] = [];
+    // Each page holds one question; page 25 of the first walk is at t=1000.
+    const get = async (u: string) => {
+      urls.push(u);
+      const page = Number(new URL(u).searchParams.get("page"));
+      const todate = new URL(u).searchParams.get("todate");
+      if (!todate) return { items: [{ question_id: page, title: `Question number ${page}?`, creation_date: 2000 - page * 40 }], has_more: true };
+      // The restart repeats the boundary question, then finds older ones.
+      if (page === 1) return { items: [{ question_id: 25, title: "Question number 25?", creation_date: 1000 }, { question_id: 99, title: "An older question?", creation_date: 900 }], has_more: false };
+      return { items: [], has_more: false };
+    };
+    const got = [];
+    for await (const q of new StackExchangeSource("", get, noWait).collect(1000)) got.push(q.sourceId);
+    expect(got.length).toBe(26);
+    expect(got.at(-1)).toBe("99");
+    expect(urls[25]).toContain("todate=1000");
+    expect(urls[25]).toContain("page=1");
+  });
+
+  it("explains an empty Hugging Face answer instead of reporting zero rows", async () => {
+    const src = new HuggingFaceSource("a/b", async () => ({ error: "viewer disabled" }), noWait);
+    await expect((async () => { for await (const _ of src.collect(5)); })()).rejects.toThrow("viewer disabled");
   });
 
   it("finds the question column whatever the dataset calls it", () => {

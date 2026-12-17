@@ -22,7 +22,7 @@ on:
         description: Questions per source (blank = 20000)
         required: false
       threshold:
-        description: Cosine similarity to join a cluster (blank = 0.80)
+        description: Cosine similarity to join a cluster (blank = 0.85)
         required: false
       datasets:
         description: Comma-separated Hugging Face datasets (blank = IslamQA/islamqa)
