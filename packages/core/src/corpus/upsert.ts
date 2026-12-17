@@ -69,11 +69,25 @@ export async function upsertTranslation(
       updated_at     = now()
   `);
 
-  // The compare-and-set. `WHERE excluded.version > hadith_translations.version`
-  // makes the staleness check and the write ONE statement, which is the
-  // primitive a vector store cannot offer and the reason this ledger cannot
-  // live beside the vectors.
+  // The compare-and-set. The condition makes the staleness check and the
+  // write ONE statement, which is the primitive a vector store cannot offer and
+  // the reason this ledger cannot live beside the vectors.
+  //
+  // A newer version always applies. The SAME version applies too when only the
+  // verification differs: upstream's human sign-off changes no text, so it
+  // does not move `version`, and a strictly-greater guard discarded every
+  // sign-off that arrived after the text. Measured 2026-12-17: ~14,500
+  // translations human-verified upstream still read `ai_checked` here, so
+  // answers understated their own evidence. A redelivery of the same event is
+  // still a no-op, because nothing differs.
+  //
+  // `prev` is read from the statement's snapshot, i.e. before the update, so
+  // `text_changed` compares the old matn with the new one.
   const applied = await db.execute(sql`
+    WITH prev AS (
+      SELECT matn FROM hadith_translations
+       WHERE hadith_id = ${hadith.hadithId} AND language = ${language}
+    )
     INSERT INTO hadith_translations (
       hadith_id, language, matn, isnad, version, verification, signed_off_by, updated_at
     ) VALUES (
@@ -88,16 +102,25 @@ export async function upsertTranslation(
       signed_off_by = excluded.signed_off_by,
       updated_at    = now()
     WHERE excluded.version > hadith_translations.version
-    RETURNING hadith_id
+       OR (excluded.version = hadith_translations.version
+           AND (excluded.verification  IS DISTINCT FROM hadith_translations.verification
+             OR excluded.signed_off_by IS DISTINCT FROM hadith_translations.signed_off_by))
+    RETURNING hadith_id,
+              hadith_translations.matn IS DISTINCT FROM (SELECT matn FROM prev) AS text_changed
   `);
 
-  const wrote = rowCount(applied) > 0;
+  const rows = rowsOf<{ hadith_id: string; text_changed: boolean }>(applied as never);
+  const wrote = rows.length > 0;
 
   // A changed text invalidates the derived vectors. Clearing the marker is
   // what puts the narration back on the enrichment queue — without it, a
   // correction upstream would be stored and then never re-derived, and the
   // answer would keep quoting superseded wording with nothing failing.
-  if (wrote) {
+  //
+  // A sign-off alone does not: the vectors carry no verification level, and
+  // re-enriching ~14,500 narrations because a scholar read them would buy
+  // nothing for the money.
+  if (rows.some((r) => r.text_changed)) {
     await db.execute(sql`
       UPDATE hadiths SET enrichment_version = NULL, updated_at = now()
       WHERE hadith_id = ${hadith.hadithId}
@@ -142,6 +165,11 @@ export async function retractTranslation(
   `);
 
   return true;
+}
+
+/** drizzle's execute returns a driver-shaped result; both shapes appear. */
+function rowsOf<T>(result: { rows: T[] } | T[]): T[] {
+  return Array.isArray(result) ? result : result.rows;
 }
 
 /** drizzle's execute returns a driver-shaped result; both shapes appear. */
