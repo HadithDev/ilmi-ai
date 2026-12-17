@@ -1,0 +1,67 @@
+---
+title: The question bank — what Muslims ask, ranked
+updated: 2026-12-17
+---
+
+# The question bank
+
+What Muslims ask on other platforms, grouped so that one question asked in many wordings counts
+once, and ranked by how often it comes up. Kept here by the operator's choice,
+[[adr-023-question-bank-in-ilmi]]. **Nothing at answer time reads it**: these are other people's
+questions, never evidence ([[adr-005-epistemic-typing]]).
+
+What it is for: the real-phrasing questions the gold set needs ([[evaluation]], roadmap B1), route
+labels for the router, and deciding what to build or make next.
+
+## Tables (migration `0009`)
+
+| Table | One row per |
+|---|---|
+| `asked_questions` | question as it appeared at its source: `source`, `source_id`, `url`, `question`, `language`, `topics`, `asked_at`, `score`, `answers`, `views`, `engagement`, `cluster_id`, `similarity`. Unique on (`source`, `source_id`) |
+| `asked_question_clusters` | group of the same question: `rank` (1 = most asked), `canonical` wording, `languages`, `topics`, `size`, `sources`, `popularity` |
+| `question_harvests` | run, with a JSON report per source, or the error |
+
+No author is ever stored, and no answer: the fatwa-site datasets carry their scholars' answers,
+which are their work, so only the question and a link are kept.
+
+## Sources
+
+| Source | `source` | Popularity signal | Licence |
+|---|---|---|---|
+| Islam Stack Exchange, most-voted first | `stackexchange` | views, else votes and answers | CC BY-SA, link kept |
+| Hugging Face datasets via datasets-server (default `IslamQA/islamqa`) | `huggingface:<dataset>` | none — every row counts as an asker | per dataset card |
+
+**Not collected, on purpose:** Reddit (free API is non-commercial only), Quora, X and TikTok (terms
+or price), Ilmi's own conversations (too few users yet).
+
+⚠️ The Hugging Face column names were **not checked** before the first run — huggingface.co is not
+reachable from the development sandbox. The source finds the question column by name and fails
+the source loudly if it cannot, rather than guessing.
+
+## How a harvest works
+
+`packages/core/src/questions/`. Per source: collect, clean (markup, links, e-mail addresses and
+phone numbers removed; 8–500 characters), detect language (`en`/`ur`/`ar`; anything else is
+dropped; Roman Urdu reads as English), upsert. A source that finishes a full pass with no error
+also deletes what it no longer returns. A source that fails mid-way is reported and the harvest
+goes on.
+
+Then every question is embedded with bge-m3 and **leader-clustered in memory**: most engaged
+first, each joins the nearest leader at cosine ≥ the threshold, else leads a new cluster. Comparing
+to the leader, not any member, stops chains merging different questions. The clusters are
+replaced in one transaction, so a reader sees the old ranking until the new one is complete.
+
+**Popularity** = (questions + their engagement) × (1 + 0.5 per extra source). `engagement` is a
+percentile *within* the question's source, 0..1, because Stack Exchange views and a dataset with no
+numbers cannot be compared raw; a source with no numbers gives everyone 0.5.
+
+### The threshold is a guess
+
+`HARVEST_THRESHOLD` defaults to **0.80, unmeasured**. For bge-m3 the only measured reference
+points are 0.829 for the same text across languages and 0.505 for an unrelated sentence
+([[enrichment]]). Every run prints the 20 joins nearest the threshold: if those are different
+questions, raise it; if obvious paraphrases sit apart in the top list, lower it.
+
+## Running it
+
+See [[runbooks]] → *Harvest the question bank*.

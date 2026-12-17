@@ -1,6 +1,6 @@
 ---
 title: Runbooks
-updated: 2026-12-13
+updated: 2026-12-17
 ---
 
 # Runbooks
@@ -168,6 +168,27 @@ Arabic, decide quality, which the summary cannot. The expected routes are the fi
 set we have and are small ([[known-issues]]). Concurrency group `compare-models`, so two runs queue.
 Not built: storing results, or a baseline to diff against. The 2026-12-12 runs are written up in
 `eval/reports/2026-12-12-model-comparison.md`.
+
+## Harvest the question bank
+
+Collects what Muslims ask on Islam Stack Exchange and the configured Hugging Face datasets, clusters
+it and rewrites the ranking ([[question-bank]]). A one-off ECS task on the deployed `ilmi-server`
+image, like the model comparison; the output (per-source counts, the joins nearest the threshold,
+the top of the ranking) prints in the workflow log.
+
+Start it by committing a change to `.github/harvest-request.json` on `main`:
+
+```json
+{ "limit": "", "threshold": "", "datasets": "", "top": "200" }
+```
+
+Blank keeps the default (20,000 per source, 0.80, `IslamQA/islamqa`, 200). Or Actions, "Harvest
+questions", Run workflow. Each run replaces the clusters; questions are upserted, so re-running is
+safe. Cost: under a cent of embeddings.
+
+⚠️ **Never in the same merge as a change to the harvest code.** The request file triggers the
+harvest at once, in parallel with the deploy that builds `dist/harvest-questions.js`, so it would run
+the previous image. Merge the code, wait for the deploy, then change the request file.
 
 ## Change the model for a step
 
