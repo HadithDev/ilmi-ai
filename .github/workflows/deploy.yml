@@ -203,7 +203,7 @@ jobs:
       - name: Update services
         run: |
           set -euo pipefail
-          for service in ilmi-server ilmi-ingest; do
+          for service in ilmi-server ilmi-ingest ilmi-enrich; do
             # Skip services that do not exist yet, so the first run of this
             # pipeline succeeds before anyone has created them by hand.
             if aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
@@ -224,7 +224,7 @@ jobs:
       - name: Diagnostics on failure
         if: failure()
         run: |
-          for service in ilmi-server ilmi-ingest; do
+          for service in ilmi-server ilmi-ingest ilmi-enrich; do
             echo "::group::$service events"
             aws ecs describe-services --cluster "$CLUSTER" --services "$service" \
               --query 'services[0].events[:10].message' --output text || true
