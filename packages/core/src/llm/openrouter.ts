@@ -41,8 +41,13 @@ export function fallbackOpenRouterModel(job: Job): string {
 const BATCHABLE: ReadonlySet<Job> = new Set<Job>();
 
 interface ChatResponse {
-  choices?: { message?: { content?: string }; delta?: { content?: string } }[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  choices?: { finish_reason?: string; message?: { content?: string }; delta?: { content?: string } }[];
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    completion_tokens_details?: { reasoning_tokens?: number };
+    cost?: number;
+  };
   error?: { message?: string };
 }
 
@@ -225,7 +230,12 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
       // Empty as well as absent: a model that spent its whole cap thinking
       // returns "", which is a failure and not an answer.
       if (typeof text !== "string" || !text.trim()) {
-        throw new UpstreamError("Model returned no text content", "openrouter");
+        const used = payload.usage;
+        throw new UpstreamError(
+          `Model returned no text content (finish ${payload.choices?.[0]?.finish_reason ?? "unknown"}, ` +
+            `${used?.completion_tokens ?? "?"} tokens written, ${used?.completion_tokens_details?.reasoning_tokens ?? "?"} of them thinking)`,
+          "openrouter",
+        );
       }
       req.onUsage?.(
         {

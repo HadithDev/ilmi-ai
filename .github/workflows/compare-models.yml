@@ -53,6 +53,9 @@ on:
       generation:
         description: Candidate for the answer writer
         required: false
+      effort:
+        description: search only. "none" or "low" thinking for the candidate's planning and reading
+        required: false
 
 concurrency:
   group: compare-models
@@ -88,6 +91,7 @@ jobs:
           IN_PLAN: ${{ inputs.plan }}
           IN_REFLECTION: ${{ inputs.reflection }}
           IN_GENERATION: ${{ inputs.generation }}
+          IN_EFFORT: ${{ inputs.effort }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = "push" ]; then
@@ -98,12 +102,14 @@ jobs:
             PLAN=$(jq -r '.plan // ""' "$f")
             REFLECTION=$(jq -r '.reflection // ""' "$f")
             GENERATION=$(jq -r '.generation // ""' "$f")
+            EFFORT=$(jq -r '.effort // ""' "$f")
             TASK=$(jq -r '.task // ""' "$f")
           else
             MODE=$IN_MODE ROUTE=$IN_ROUTE QUICK=$IN_QUICK
-            PLAN=$IN_PLAN REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION TASK=""
+            PLAN=$IN_PLAN REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION EFFORT=$IN_EFFORT TASK=""
           fi
           case "$MODE" in list|search|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
+          case "$EFFORT" in ""|none|low) ;; *) echo "bad effort"; exit 1;; esac
           # Values go into GITHUB_ENV, so a newline would inject a variable.
           for v in "$ROUTE" "$QUICK" "$PLAN" "$REFLECTION" "$GENERATION"; do
             [[ "$v" =~ ^[A-Za-z0-9._:/-]*$ ]] || { echo "bad model id: $v"; exit 1; }
@@ -117,6 +123,7 @@ jobs:
             echo "TASK=$TASK"
             echo "MODE=$MODE"; echo "ROUTE=$ROUTE"; echo "QUICK=$QUICK"
             echo "PLAN=$PLAN"; echo "REFLECTION=$REFLECTION"; echo "GENERATION=$GENERATION"
+            echo "EFFORT=$EFFORT"
           } >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -134,7 +141,7 @@ jobs:
           if [ "$MODE" = "search" ]; then script=search-eval; fi
           overrides=$(jq -n --arg script "dist/$script.js" --arg plan "$PLAN" \
             --arg mode "$MODE" --arg route "$ROUTE" --arg quick "$QUICK" \
-            --arg reflection "$REFLECTION" --arg generation "$GENERATION" \
+            --arg reflection "$REFLECTION" --arg generation "$GENERATION" --arg effort "$EFFORT" \
             '{containerOverrides: [{
                 name: "server",
                 command: ["bun", "run", $script],
@@ -144,7 +151,8 @@ jobs:
                   {name: "CANDIDATE_MODEL_QUICK", value: $quick},
                   {name: "CANDIDATE_MODEL_PLAN", value: $plan},
                   {name: "CANDIDATE_MODEL_REFLECTION", value: $reflection},
-                  {name: "CANDIDATE_MODEL_GENERATION", value: $generation}
+                  {name: "CANDIDATE_MODEL_GENERATION", value: $generation},
+                  {name: "CANDIDATE_EFFORT", value: $effort}
                 ] | map(select(.value != "")))
               }]}')
 
