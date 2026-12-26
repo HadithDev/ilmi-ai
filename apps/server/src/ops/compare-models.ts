@@ -201,7 +201,7 @@ async function compare(base: Env) {
       MODEL_GENERATION: config.overrides.generation,
     } as Env;
     const container = createContainer(env, { wrapLlm: metered(calls, config.overrides) });
-    const s = (summary[config.name] = { cost: 0, ms: 0, steps: {}, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
+    const s = (summary[config.name] = { cost: 0, ms: 0, steps: {} as Record<string, number[]>, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
 
     let conversationId = randomUUID();
     for (const [i, q] of QUESTIONS.entries()) {
