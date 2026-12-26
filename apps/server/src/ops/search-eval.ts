@@ -17,8 +17,8 @@
  *              adr-028, given the new planner's phrasings.
  *   new        plan, search by meaning and word, rank once, read each, look
  *              again.
- *   candidate  `new` with CANDIDATE_MODEL_PLAN / CANDIDATE_MODEL_REFLECTION,
- *              when either is set.
+ *   candidate  `new` with CANDIDATE_MODEL_PLAN, CANDIDATE_MODEL_REFLECTION or
+ *              CANDIDATE_EFFORT, when any is set.
  *
  * Read-only. Spends a few tens of cents of model credit at most.
  */
@@ -119,7 +119,12 @@ async function main(env: Env) {
     MODEL_PLAN: process.env["CANDIDATE_MODEL_PLAN"] || env.MODEL_PLAN,
     MODEL_REFLECTION: process.env["CANDIDATE_MODEL_REFLECTION"] || env.MODEL_REFLECTION,
   } as Env;
-  const withCandidate = Boolean(process.env["CANDIDATE_MODEL_PLAN"] || process.env["CANDIDATE_MODEL_REFLECTION"]);
+  // "none" turns thinking off for planning and reading in the candidate run.
+  const effort = process.env["CANDIDATE_EFFORT"];
+  if (effort && effort !== "none" && effort !== "low") throw new Error(`CANDIDATE_EFFORT must be none or low, got ${effort}`);
+  const withCandidate = Boolean(
+    process.env["CANDIDATE_MODEL_PLAN"] || process.env["CANDIDATE_MODEL_REFLECTION"] || effort,
+  );
   const candidate = withCandidate ? createContainer(candidateEnv) : null;
 
   const embedder = createOpenRouterEmbeddings({ apiKey: env.OPENROUTER_API_KEY, model: env.EMBEDDING_MODEL });
@@ -132,14 +137,27 @@ async function main(env: Env) {
   const shared = { db: live.db, vectors: live.vectors, ...(reranker ? { rerank: reranker } : {}) };
   const old = createRetriever({ ...shared, embed: async (text, role) => (await embedder.embed([text], { role }))[0]! });
   const library = createLibrary({ ...shared, embed: (texts) => embedder.embed(texts, { role: "query" }) });
-  console.log(`SETUP ${JSON.stringify({ ranker: reranker?.name ?? "none", candidate: withCandidate })}`);
+  console.log(`SETUP ${JSON.stringify({ ranker: reranker?.name ?? "none", candidate: withCandidate, effort: effort || "as live" })}`);
 
   const nothing = { record: () => {} };
-  let usd = 0;
-  const costed = (llm: LlmClient): LlmClient => ({
-    complete: (req) => llm.complete({ ...req, onUsage: (u, served) => { usd += served.costUsd ?? 0; req.onUsage?.(u, served); } }),
+  const usd = { live: 0, candidate: 0 };
+  const costed = (llm: LlmClient, whose: keyof typeof usd): LlmClient => ({
+    complete: (req) =>
+      llm.complete({
+        ...req,
+        ...(whose === "candidate" && effort ? { effort: effort === "none" ? null : ("low" as const) } : {}),
+        onUsage: (u, served) => { usd[whose] += served.costUsd ?? 0; req.onUsage?.(u, served); },
+      }),
     stream: (req) => llm.stream(req),
   });
+  const liveLlm = costed(live.llm, "live");
+  const candidateLlm = candidate ? costed(candidate.llm, "candidate") : null;
+  /** Seconds each model call took, so a slow step can be told from a slow search. */
+  const planSeconds: Record<string, number[]> = { new: [], candidate: [] };
+  const timed = async <T>(into: number[], run: () => Promise<T>): Promise<T> => {
+    const started = Date.now();
+    try { return await run(); } finally { into.push((Date.now() - started) / 1000); }
+  };
 
   const planned = (llm: LlmClient, c: Case) => planSearch(llm, c.q, c.language ?? "en", [], nothing);
   const fresh = async (llm: LlmClient, c: Case, plan: Awaited<ReturnType<typeof planned>>) => {
@@ -151,14 +169,12 @@ async function main(env: Env) {
     return { ...found, trail: trail.steps() };
   };
 
-  const totals = new Map<string, { hits: number; first: number; ms: number; errors: number; quiet: number }>();
+  const totals = new Map<string, { hits: number; first: number; seconds: number[]; errors: number; quiet: number }>();
   const score = async (name: string, c: Case, run: () => Promise<Outcome>) => {
-    const t = totals.get(name) ?? { hits: 0, first: 0, ms: 0, errors: 0, quiet: 0 };
+    const t = totals.get(name) ?? { hits: 0, first: 0, seconds: [], errors: 0, quiet: 0 };
     totals.set(name, t);
-    const started = Date.now();
     try {
-      const out = await run();
-      t.ms += Date.now() - started;
+      const out = await timed(t.seconds, run);
       const at = rank(c, out.hadiths);
       if (c.nothing) t.quiet += out.hadiths.length === 0 ? 1 : 0;
       else if (at > 0) {
@@ -179,7 +195,7 @@ async function main(env: Env) {
         const [i, c] = next;
         const language = c.language ?? "en";
         const one = (question: string) => old.retrieve({ question, language, limit: LIMIT });
-        const plan = await planned(costed(live.llm), c);
+        const plan = await timed(planSeconds["new"]!, () => planned(liveLlm, c));
         let steps: unknown;
         const row = {
           raw: await score("raw", c, () => one(c.q)),
@@ -188,15 +204,19 @@ async function main(env: Env) {
             return { hadiths: takeInTurn(lists.map((l) => l.hadiths)).slice(0, LIMIT) };
           }),
           new: await score("new", c, async () => {
-            const out = await fresh(costed(live.llm), c, plan);
+            const out = await fresh(liveLlm, c, plan);
             steps = out.trail.map((s) => `${s.state === "failed" ? "FAILED " : ""}${s.title} | ${s.detail.join(" | ")}`);
             return out;
           }),
-          ...(candidate
-            ? { candidate: await score("candidate", c, async () => fresh(candidate.llm, c, await planned(candidate.llm, c))) }
-            : {}),
         };
-        console.log(`CASE ${JSON.stringify({ n: i + 1, question: c.q, planned: plan !== null, ...row, steps })}`);
+        const other = candidateLlm;
+        const second = other
+          ? await (async () => {
+              const theirs = await timed(planSeconds["candidate"]!, () => planned(other, c));
+              return { candidate: await score("candidate", c, () => fresh(other, c, theirs)) };
+            })()
+          : {};
+        console.log(`CASE ${JSON.stringify({ n: i + 1, question: c.q, planned: plan !== null, ...row, ...second, steps })}`);
       }
     }),
   );
@@ -210,15 +230,23 @@ async function main(env: Env) {
         found_expected: `${t.hits}/${expected}`,
         expected_first: `${t.first}/${expected}`,
         nothing_when_nothing: `${t.quiet}/${silent}`,
-        avg_seconds: +(t.ms / CASES.length / 1000).toFixed(1),
+        seconds: spread(t.seconds),
+        ...(planSeconds[name]?.length ? { plan_seconds: spread(planSeconds[name]!) } : {}),
         errors: t.errors,
       })}`,
     );
   }
   // Chat models only; embeddings and ranking are not reported per call.
-  console.log(`COST ${usd.toFixed(4)} USD for planning and reading, live models`);
+  console.log(`COST ${usd.live.toFixed(4)} USD for planning and reading, live; ${usd.candidate.toFixed(4)} USD candidate`);
   await live.shutdown();
   await candidate?.shutdown();
+}
+
+/** Middle and slow end; an average hides the reader who waited longest. */
+function spread(seconds: readonly number[]): { median: number; p90: number; max: number } {
+  const s = [...seconds].sort((a, b) => a - b);
+  const at = (q: number) => +(s[Math.min(s.length - 1, Math.floor(s.length * q))] ?? 0).toFixed(1);
+  return { median: at(0.5), p90: at(0.9), max: at(1) };
 }
 
 /** First of each list, then second of each, without repeats: how phrasings
