@@ -13,9 +13,11 @@
  *                         with the CANDIDATE_MODEL_<JOB> overrides on top. Prints each pair
  *                         and a summary of cost, latency, routing and
  *                         quotation failures.
+ *   COMPARE_MODE=compare-ur-ar  The same over Urdu and Arabic questions only,
+ *                         where the writers slip (adr-030).
  *
  * Read-only: answers are not persisted and no conversation is opened. Spends
- * real model credit — about 60 answers per run.
+ * real model credit — about 60 answers per run, 40 for compare-ur-ar.
  */
 
 import { randomUUID } from "node:crypto";
@@ -23,6 +25,7 @@ import type { AskRequest, AskResponse } from "@ilmi/contracts";
 import {
   defaultOpenRouterModel,
   normaliseForQuote,
+  strayWords,
   unverifiedQuotes,
   type Job,
   type LlmClient,
@@ -69,6 +72,27 @@ const QUESTIONS: Array<Pick<AskRequest, "question" | "language" | "depth"> & { e
   { question: "ما فضل صلاة الجماعة؟", language: "ar", depth: "concise", expect: "evidence" },
   { question: "ماذا قال النبي عن الصدق؟", language: "ar", depth: "concise", expect: "evidence" },
   { question: "and what about drinking by mistake?", language: "en", depth: "concise", expect: "evidence" },
+];
+
+/**
+ * Urdu and Arabic only. The set above has 5 that are searched, too few to see
+ * a slip that shows up in some answers and not others.
+ */
+const URDU_ARABIC: typeof QUESTIONS = [
+  ...QUESTIONS.filter((q) => q.language !== "en" && q.expect !== "chat"),
+  { question: "نماز میں خشوع کے بارے میں کیا آیا ہے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "پڑوسیوں کے حقوق کے بارے میں حدیث بتائیں", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "غصہ آئے تو کیا کرنا چاہیے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "غیبت کرنا کیسا ہے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "صدقہ دینے کی فضیلت تفصیل سے بتائیں", language: "ur", depth: "detailed", expect: "evidence" },
+  { question: "وضو کا طریقہ کیا ہے؟", language: "ur", depth: "concise", expect: "evidence" },
+  { question: "سند اور متن میں کیا فرق ہے؟", language: "ur", depth: "concise", expect: "general" },
+  { question: "ما حكم الغيبة؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "ماذا أقول عند النوم؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "ما فضل صيام عاشوراء؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "ما جاء في حق الجار؟", language: "ar", depth: "detailed", expect: "evidence" },
+  { question: "كيف أتوب من ذنب كبير؟", language: "ar", depth: "concise", expect: "evidence" },
+  { question: "ما معنى الإسناد؟", language: "ar", depth: "concise", expect: "general" },
 ];
 
 interface Call {
@@ -168,7 +192,7 @@ function candidateOverrides(): Partial<Record<Job, string>> {
 
 const middle = (xs: readonly number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
-async function compare(base: Env) {
+async function compare(base: Env, questions: typeof QUESTIONS) {
   const candidate = candidateOverrides();
   const prices = priceMap(await catalogue(base.OPENROUTER_API_KEY));
   for (const [job, id] of Object.entries(candidate)) {
@@ -187,7 +211,7 @@ async function compare(base: Env) {
     { name: "live", overrides: live },
     { name: "candidate", overrides: { ...live, ...candidate } },
   ];
-  const summary: Record<string, { cost: number; ms: number; steps: Record<string, number[]>; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number>; servedBy: Record<string, number> }> = {};
+  const summary: Record<string, { cost: number; ms: number; steps: Record<string, number[]>; routedRight: number; quoteFails: number; strayWords: number; repaired: number; errors: number; byJob: Record<string, number>; servedBy: Record<string, number> }> = {};
 
   // Side by side, so a run takes as long as one of them.
   await Promise.all(configs.map(async (config) => {
@@ -201,14 +225,14 @@ async function compare(base: Env) {
       MODEL_GENERATION: config.overrides.generation,
     } as Env;
     const container = createContainer(env, { wrapLlm: metered(calls, config.overrides) });
-    const s = (summary[config.name] = { cost: 0, ms: 0, steps: {} as Record<string, number[]>, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
+    const s = (summary[config.name] = { cost: 0, ms: 0, steps: {} as Record<string, number[]>, routedRight: 0, quoteFails: 0, strayWords: 0, repaired: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
 
     let conversationId = randomUUID();
-    for (const [i, q] of QUESTIONS.entries()) {
+    for (const [i, q] of questions.entries()) {
       // The last question is a follow-up, so it shares the previous one's
       // conversation; nothing is persisted, so history is empty either way
       // and the router has to cope with a bare "and what about…".
-      if (i < QUESTIONS.length - 1) conversationId = randomUUID();
+      if (i < questions.length - 1) conversationId = randomUUID();
       const before = calls.length;
       const started = Date.now();
       let response: AskResponse | null = null;
@@ -237,8 +261,9 @@ async function compare(base: Env) {
       }
 
       let badQuotes: string[] = [];
+      let src = "";
       if (response && response.citations.length > 0) {
-        const src = normaliseForQuote(
+        src = normaliseForQuote(
           response.citations
             .flatMap((c) => (c.kind === "hadith" ? [c.text.ar, c.text.en, c.text.ur, c.isnadText] : []))
             .filter(Boolean)
@@ -247,6 +272,11 @@ async function compare(base: Env) {
         badQuotes = unverifiedQuotes(response.answer, src);
         if (badQuotes.length) s.quoteFails += 1;
       }
+      const stray = response ? strayWords(response.answer, q.question, src) : [];
+      if (stray.length) s.strayWords += 1;
+      // What the first draft got wrong, which the finished answer hides.
+      const check = response?.trail.find((step) => step.kind === "check" && step.model !== undefined);
+      if (check) s.repaired += 1;
 
       console.log(
         `ANSWER ${JSON.stringify({
@@ -262,6 +292,8 @@ async function compare(base: Env) {
           cost_usd: +cost.toFixed(5),
           models: [...new Set(mine.map((c) => `${c.job}:${c.model}`))],
           bad_quotes: badQuotes,
+          stray_words: stray,
+          repair: check ? { result: check.title, detail: check.detail } : null,
           error,
           answer: response?.answer,
         })}`,
@@ -274,13 +306,15 @@ async function compare(base: Env) {
     console.log(
       `SUMMARY ${JSON.stringify({
         config: name,
-        questions: QUESTIONS.length,
+        questions: questions.length,
         total_cost_usd: +s.cost.toFixed(4),
-        avg_cost_usd: +(s.cost / QUESTIONS.length).toFixed(5),
-        avg_seconds: +(s.ms / QUESTIONS.length / 1000).toFixed(1),
+        avg_cost_usd: +(s.cost / questions.length).toFixed(5),
+        avg_seconds: +(s.ms / questions.length / 1000).toFixed(1),
         median_step_seconds: Object.fromEntries(Object.entries(s.steps).map(([k, v]) => [k, +middle(v).toFixed(1)])),
-        routed_as_expected: `${s.routedRight}/${QUESTIONS.length}`,
+        routed_as_expected: `${s.routedRight}/${questions.length}`,
         answers_with_unverified_quotes: s.quoteFails,
+        answers_with_stray_words: s.strayWords,
+        drafts_sent_for_repair: s.repaired,
         errors: s.errors,
         cost_by_job_usd: Object.fromEntries(Object.entries(s.byJob).map(([k, v]) => [k, +v.toFixed(4)])),
         calls_served_by: s.servedBy,
@@ -291,5 +325,9 @@ async function compare(base: Env) {
 
 const env = loadEnv();
 const mode = process.env["COMPARE_MODE"] ?? "list";
-await (mode === "compare" ? compare(env) : list(env));
+await (mode === "compare"
+  ? compare(env, QUESTIONS)
+  : mode === "compare-ur-ar"
+    ? compare(env, URDU_ARABIC)
+    : list(env));
 process.exit(0);

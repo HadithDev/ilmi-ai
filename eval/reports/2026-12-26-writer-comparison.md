@@ -27,7 +27,9 @@ from you?" small talk, which is arguable. DeepSeek was no faster in front of an 
 - Both writers stay inside the sources, say what is not covered, and give the grade with its caveat.
 - **Kimi leaked** in "how do I write a polite email asking for leave?" and "what does sahih mean as a
   term?" (Urdu), and as the live backup in "hadith on kindness to parents" (Urdu).
-- **GLM's slips:** an Italian word inside an Urdu answer, and one clumsy closing sentence in another.
+- **GLM's slips:** a stray foreign token in 3 of its 7 finished Urdu and Arabic answers: "qualità",
+  "رperPage" and "предостав", the last two in its rewrites of Kimi's answers. The first reading counted
+  only one. Led to ADR-030.
 - **A refusal that should have been an answer:** "What is the virtue of Friday prayer?" (Urdu, live)
   said the library had nothing. The likely cause, from the code: the second look found nothing new
   and its "none" replaced the first look's verdict, so accepted hadith were dropped. Fixed; the log

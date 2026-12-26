@@ -59,6 +59,15 @@ export const REASONING_MANDATORY: ReadonlySet<string> = new Set([
  */
 export const LOW_EFFORT_HEADROOM = 2_000;
 
+/**
+ * For the jobs whose text a person reads. At 1, the models' default, an
+ * unlikely token is picked now and then, and in Urdu and Arabic that is a word
+ * from another language: 3 of GLM 5.4's 7 such answers on 2026-12-26, for
+ * example "предостав" mid-sentence (adr-030). The jobs that return JSON are
+ * left as they were measured (adr-028).
+ */
+export const WRITING_TEMPERATURE = 0.3;
+
 /** Reasoning depth, for models that support it. Higher costs more and thinks longer. */
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -104,6 +113,11 @@ export interface JobConfig {
    * models default to high or max.
    */
   effort: Effort | null;
+  /**
+   * Sampling temperature. Left out, OpenRouter uses the model's own default,
+   * which is 1 for every model here. See `WRITING_TEMPERATURE`.
+   */
+  temperature?: number;
   /** Streaming is required for large `maxTokens` — a non-streaming request
    *  with a high cap risks an HTTP timeout before the first byte. */
   stream: boolean;
@@ -154,6 +168,7 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
     fallback: MODELS.DEEPSEEK_V4_1_FLASH,
     maxTokens: 700,
     effort: null,
+    temperature: WRITING_TEMPERATURE,
     stream: true,
   },
   /**
@@ -171,6 +186,7 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
     fallback: MODELS.DEEPSEEK_V4_PRO,
     maxTokens: 6_000,
     effort: "medium",
+    temperature: WRITING_TEMPERATURE,
     stream: true,
   },
 };

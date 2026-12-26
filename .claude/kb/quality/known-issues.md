@@ -117,6 +117,9 @@ Since 2026-12-26 ([[adr-027-open-models-only]]). None of this has been run:
   once as a writer, bluntest of the three. How well it repairs a quotation is unknown.
 - **Nothing detects a model writing its own notes into an answer.** Kimi did, 3 times in 27, and was
   removed for it. It was found by reading; a check for it is not built.
+- **Stray words in Urdu and Arabic** ([[adr-030-clean-urdu-and-arabic]]): 3 of 7 answers before the
+  temperature was lowered and the check added. The rate since is unmeasured; `compare-ur-ar` measures
+  it. The check sees scripts, not languages.
 - **`qwen/qwen3-reranker-8b`** replaced `cohere/rerank-5-fast` with no quality measurement, in any
   language; Urdu was unvalidated before and still is. `RERANK_MODEL` reverts it.
 - **Enrichment on `deepseek/deepseek-v4.1-flash`** has never been run against the enrichment schema.

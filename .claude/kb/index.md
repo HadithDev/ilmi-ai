@@ -86,6 +86,7 @@ does not serve the current phase does not go in.
 | [[adr-027-open-models-only]] | No Claude anywhere: open default and open fallback for every job, OpenRouter the only provider |
 | [[adr-028-plan-search-read]] | Plan, search by meaning and word, rank once, read each hadith, look again; why no graph |
 | [[adr-029-deepseek-backs-the-writer]] | GLM 5.4 writes, DeepSeek V4 Pro backs it, a rewrite must be better to replace |
+| [[adr-030-clean-urdu-and-arabic]] | Answers written at temperature 0.3; a word from another language is found and repaired |
 
 ## Related
 
