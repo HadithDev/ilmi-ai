@@ -1,9 +1,9 @@
 {
-  "mode": "compare",
-  "route": "deepseek/deepseek-v4.1-flash",
-  "quick": "deepseek/deepseek-v4.1-flash",
+  "mode": "compare-ur-ar",
+  "route": "",
+  "quick": "",
   "plan": "",
   "reflection": "",
-  "generation": "moonshotai/kimi-k3.1-pro",
+  "generation": "deepseek/deepseek-v4-pro",
   "effort": ""
 }
