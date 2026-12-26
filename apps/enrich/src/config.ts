@@ -62,6 +62,24 @@ const EnvSchema = z.object({
    * which is a deliberate act and should look like one.
    */
   ENRICH_FORCE: z.coerce.boolean().default(false),
+
+  /**
+   * Keep running: after a pass, sleep this many seconds and look again.
+   *
+   * Unset, the worker makes one pass and exits — the one-off book run. Set, it
+   * is the long-running service that keeps Ilmi current as upstream corrects
+   * text: a correction clears the narration's enrichment marker on arrival
+   * (corpus/upsert.ts), and without something polling for that the new wording
+   * sits in Postgres while retrieval keeps matching vectors derived from the
+   * old. See adr-025.
+   */
+  ENRICH_LOOP_SECONDS: z.coerce.number().int().positive().optional(),
+
+  /**
+   * Leave a narration alone until it has been quiet this long. Only applied in
+   * loop mode, where it defaults to 600; see `hadithNeedingEnrichment`.
+   */
+  ENRICH_SETTLE_SECONDS: z.coerce.number().int().nonnegative().optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -83,6 +101,15 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (env.LLM_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY) {
     throw new ConfigError("LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY");
+  }
+
+  // A loop that re-selects everything forever, or stops after N and then
+  // sleeps to do N more, is a cost incident rather than a configuration.
+  if (env.ENRICH_LOOP_SECONDS && env.ENRICH_FORCE) {
+    throw new ConfigError("ENRICH_LOOP_SECONDS cannot be combined with ENRICH_FORCE");
+  }
+  if (env.ENRICH_LOOP_SECONDS && env.ENRICH_LIMIT) {
+    throw new ConfigError("ENRICH_LOOP_SECONDS cannot be combined with ENRICH_LIMIT");
   }
 
   // Embeddings always go through OpenRouter today — it is the only adapter.

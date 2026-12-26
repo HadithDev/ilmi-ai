@@ -1,10 +1,13 @@
 ---
 title: "ADR-010 — Enrichment is book-scoped, triggered by a completion event"
-updated: 2026-11-15
-status: accepted — not yet implemented (roadmap A5)
+updated: 2026-12-17
+status: trigger superseded by adr-025 (2026-12-17) — never implemented
 ---
 
 # ADR-010 — Book-scoped enrichment
+
+> **Superseded as the trigger** by [[adr-025-continuous-enrichment]]. Its revisit condition,
+> "the feed becomes continuous", came true on 2026-12-17. The reconciliation half is still unbuilt.
 
 ## Context
 

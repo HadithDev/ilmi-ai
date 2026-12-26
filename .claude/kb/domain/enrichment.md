@@ -1,6 +1,6 @@
 ---
 title: Enrichment and embeddings
-updated: 2026-11-15
+updated: 2026-12-17
 ---
 
 # Enrichment and embeddings
@@ -121,10 +121,18 @@ no-op.
 
 ## When it runs
 
-**Book-scoped, triggered by `book.sync_completed`** — not per row. Enrichment reads all three
-languages at once, so firing on first sight wastes a call that a later language invalidates. With
-manual book-at-a-time ingestion the book is the natural batch boundary. See
-[[adr-010-book-scoped-enrichment]].
+**Continuously, as the ECS service `ilmi-enrich`** (`ENRICH_LOOP_SECONDS`). Each pass picks up
+every narration whose `enrichment_version` is not current, as long as none of its languages changed
+in the last `ENRICH_SETTLE_SECONDS` (600 by default). That covers both new arrivals and corrections:
+applying a newer version upstream clears the marker (`corpus/upsert.ts`), and the pass clears the
+old vectors before writing new ones. See [[adr-025-continuous-enrichment]], which superseded the
+book-scoped trigger in [[adr-010-book-scoped-enrichment]].
+
+Without `ENRICH_LOOP_SECONDS` the worker makes one pass and exits. Use that for a scoped one-off
+(`ENRICH_COLLECTION`, `ENRICH_CHAPTER`, `ENRICH_LIMIT`).
+
+⚠️ **A bulk re-sync upstream is a bulk enrichment bill**, because nothing waits for a person before
+enriching it.
 
 ## Related
 

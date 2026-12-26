@@ -50,6 +50,15 @@ read them.
 **version comparison**, never a boolean — a row synced and then corrected is *in* Ilmi carrying
 superseded wording while its status still says `synced`.
 
+### A sign-off arrives at the same version
+
+Upstream's human sign-off changes no text, so it does not move `version`. Up to 2026-12-17 the
+ingest guard was strictly `newer version wins`, so every sign-off that arrived after its text was
+thrown away as stale. Measured that day: ~14,500 translations human-verified upstream still read
+`ai_checked` here. `upsertTranslation` now also applies an event at the **same** version when its
+`verification` or `signed_off_by` differs, and it clears the enrichment marker only when the
+**matn** changed. A sign-off costs no re-enrichment.
+
 ## What is coming: a completion event
 
 Ilmi has no way to know a book is finished, so enrichment has no non-arbitrary trigger.
