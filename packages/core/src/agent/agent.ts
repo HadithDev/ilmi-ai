@@ -3,18 +3,19 @@
  *
  * Route, then do only the work the message needs:
  *
- *   router ─────────┬─ chat     → short reply, no search
- *                    ├─ general  → unsourced answer, labelled
- *                    └─ evidence → search 1–3 phrasings at once
- *                                  → (detailed) look again + traverse
- *                                  → judge → write → validate citations
+ *   router ──┬─ chat     → short reply, no search
+ *            ├─ general  → unsourced answer, labelled
+ *            └─ evidence → plan → search and rank → read each hadith
+ *                          → look again if something is missing
+ *                          → write from the accepted ones → check quotes
  *
- * The raw question is searched while the router is still deciding, so the
- * evidence path pays for the router only in the time it takes, not on top of
- * the search. See `.claude/kb/decisions/adr-017-route-before-retrieving.md`.
+ * The search is planned while the router is still deciding, so the evidence
+ * path waits for the slower of the two rather than for both. See
+ * `.claude/kb/decisions/adr-017-route-before-retrieving.md` for the routes and
+ * `adr-028-plan-search-read.md` for the search.
  *
- * Bounded by construction: one router call, at most one search round of
- * phrasings in parallel, and in detailed depth the expander's capped rounds.
+ * Bounded by construction: one router call, one plan, and at most
+ * `1 + rounds` searches, each read once.
  */
 
 import type {
@@ -32,13 +33,10 @@ import { IlmiError } from "../errors.ts";
 import type { LlmClient, LlmRequest } from "../llm/client.ts";
 import type { Effort } from "../llm/models.ts";
 import { createUsageMeter, type TokenUsage } from "../llm/usage.ts";
-import type {
-  EvidenceExpander,
-  RetrievalResult,
-  Retriever,
-  RetrievedHadith,
-} from "../retrieval/index.ts";
+import type { Library, RetrievedHadith } from "../retrieval/index.ts";
+import { gatherEvidence } from "./evidence.ts";
 import { route, type RouteDecision, type Turn } from "./router.ts";
+import { planSearch } from "./search-plan.ts";
 import { createLiveQueue, createTrail, type StepHandle, type Trail } from "./trail.ts";
 import {
   CHAT_RULES,
@@ -50,17 +48,15 @@ import {
 
 export interface AgentDeps {
   llm: LlmClient;
-  /** Single-shot search. Each phrasing the router writes is one call. */
-  retriever: Retriever;
-  /** Gap-driven extra rounds and traversal, for detailed answers. Without
-   *  it, a detailed answer reads more narrations but searches once. */
-  expander?: EvidenceExpander;
+  library: Library;
+  /** Extra rounds of search a detailed answer may take. Default 2. */
+  detailedRounds?: number;
   /** Earlier turns of the conversation, oldest first. Without it every
    *  question is answered alone. */
   history?: (conversationId: string) => Promise<Turn[]>;
   /** A sentence or two on what Ilmi holds, for "what can you do?". Live,
    *  because a stale count is a claim about evidence that is no longer true. */
-  library?: () => Promise<string>;
+  describeLibrary?: () => Promise<string>;
 }
 
 export type { Turn } from "./router.ts";
@@ -83,6 +79,10 @@ export const DEPTH_BUDGET: Record<AnswerDepth, { evidence: number; maxTokens: nu
   concise: { evidence: 5, maxTokens: 1_500, effort: null },
   detailed: { evidence: 10, maxTokens: 6_000, effort: "medium" },
 };
+
+/** Second looks: always one for a concise answer that came up short. */
+const CONCISE_ROUNDS = 1;
+const DEFAULT_DETAILED_ROUNDS = 2;
 
 /** Turns of history the writer sees. The router reads its own window. */
 const WRITER_HISTORY_TURNS = 4;
@@ -122,16 +122,13 @@ export function createAgent(deps: AgentDeps): Agent {
   ): Promise<Plan> {
     const history = deps.history ? await deps.history(conversationId).catch(() => []) : [];
 
-    // Speculative: started before the router answers, used only if it says
-    // `evidence`. An embedding and a vector query cost far less than making
-    // every sourced answer wait for the router first.
-    const speculative = settle(
-      deps.retriever.retrieve({
-        question: request.question,
-        language: request.language,
-        limit: DEPTH_BUDGET[request.depth].evidence,
-      }),
-    );
+    // Started before the router answers and used only if it says `evidence`. A
+    // plan costs a small fraction of a cent; waiting for the router first
+    // would add its whole time to every sourced answer.
+    let planModel: string | undefined;
+    const planning = planSearch(deps.llm, request.question, request.language, history, meter, (m) => {
+      planModel = m;
+    });
 
     const routing = trail.start(
       "route",
@@ -148,7 +145,7 @@ export function createAgent(deps: AgentDeps): Agent {
     ]);
 
     if (decision.route === "chat") {
-      const library = deps.library ? await deps.library().catch(() => "") : "";
+      const library = deps.describeLibrary ? await deps.describeLibrary().catch(() => "") : "";
       return {
         ...unsourced("chat", depth),
         llmRequest: {
@@ -189,35 +186,26 @@ export function createAgent(deps: AgentDeps): Agent {
       };
     }
 
-    const gathered = await gather(request, decision, depth, speculative, meter, trail);
-    let { hadiths, traversal } = gathered;
-    let sources = renderSources(hadiths);
-    let sufficiency = await judgeStep(trail, deps.llm, decision.standalone, hadiths, sources, meter);
+    // Opened now although the plan began with the router, so its time here is
+    // only what the reader still had to wait.
+    const thinking = trail.start("route", "Working out what to look for");
+    const searchPlan = await planning;
+    if (planModel) thinking.model(planModel);
+    if (searchPlan) thinking.done("Worked out what to look for", [searchPlan.lookingFor]);
+    else thinking.fail("Could not plan the search, so searching with your own words");
 
-    // A concise answer the judge calls partial gets one more look before it
-    // settles for "the sources only partly cover this": one planned search,
-    // no traversal, then judged again. Detailed answers have already done
-    // this in `gather`. Kept to partial — on `none` the first search found
-    // nothing relevant at all, and a reworded search of the same corpus
-    // rarely changes that, while it always costs a planner call.
-    if (sufficiency === "partial" && depth === "concise" && deps.expander) {
-      const looking = trail.start("expand", "Looking for related hadith");
-      const second = await deps.expander.expand(
-        { question: decision.standalone, language: request.language, limit: budget.evidence },
-        hadiths,
-        gathered.tried,
-        meter.record,
-        { maxRounds: 1, traverse: false },
-      );
-      const before = new Set(hadiths.map((h) => h.hadithId));
-      closeExpandStep(looking, hadiths, second.hadiths, second.steps);
-      if (second.hadiths.some((h) => !before.has(h.hadithId))) {
-        hadiths = second.hadiths;
-        traversal = [...traversal, ...second.steps];
-        sources = renderSources(hadiths);
-        sufficiency = await judgeStep(trail, deps.llm, decision.standalone, hadiths, sources, meter);
-      }
-    }
+    const { hadiths, traversal, sufficiency } = await gatherEvidence(
+      { llm: deps.llm, library: deps.library, meter, trail },
+      {
+        question: decision.standalone,
+        language: request.language,
+        depth,
+        plan: searchPlan,
+        limit: budget.evidence,
+        maxRounds: depth === "concise" ? CONCISE_ROUNDS : (deps.detailedRounds ?? DEFAULT_DETAILED_ROUNDS),
+      },
+    );
+    const sources = renderSources(hadiths);
 
     if (sufficiency === "none") {
       // Retrieved narrations that do not address the question are not shown:
@@ -275,93 +263,6 @@ export function createAgent(deps: AgentDeps): Agent {
         onUsage: meter.record,
       },
     };
-  }
-
-  /**
-   * Search every phrasing at once and merge.
-   *
-   * Merged round-robin rather than by score: scores are not comparable
-   * across queries (`RetrievedHadith.score`), so sorting would let whichever
-   * phrasing happens to score high crowd out the rest. Round-robin gives each
-   * phrasing its best hits first, with the raw question leading.
-   */
-  async function gather(
-    request: AskRequest,
-    decision: RouteDecision,
-    depth: AnswerDepth,
-    speculative: Promise<Settled<RetrievalResult>>,
-    meter: Meter,
-    trail: Trail,
-  ): Promise<{ hadiths: RetrievedHadith[]; traversal: TraversalStep[]; tried: string[] }> {
-    const limit = DEPTH_BUDGET[depth].evidence;
-    const seen = new Set([request.question.trim().toLowerCase()]);
-    const phrasings: string[] = [];
-    // A follow-up's standalone form leads, because the raw "and for women?"
-    // retrieves nothing useful on its own.
-    for (const q of [decision.standalone, ...decision.queries]) {
-      const key = q.trim().toLowerCase();
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
-      phrasings.push(q);
-    }
-
-    const searched = [request.question, ...phrasings];
-    const searching = trail.start(
-      "search",
-      "Looking through the hadith library",
-      searched.map((q) => `“${q}”`),
-    );
-
-    const results = await Promise.all([
-      speculative,
-      ...phrasings.map((question) =>
-        settle(deps.retriever.retrieve({ question, language: request.language, limit })),
-      ),
-    ]);
-
-    const lists = results.filter((r): r is { ok: true; value: RetrievalResult } => r.ok).map((r) => r.value.hadiths);
-    if (lists.length === 0) {
-      // Every search failed — an outage, not an empty corpus. Rethrown so it
-      // surfaces as an error rather than as "no evidence", which would tell
-      // the reader the sources are silent when they were never read.
-      const failure = results.find((r): r is { ok: false; error: unknown } => !r.ok);
-      searching.fail("Could not open the hadith library");
-      throw failure?.error ?? new Error("retrieval failed");
-    }
-
-    let hadiths = interleave(lists).slice(0, limit);
-    const failed = results.length - lists.length;
-    searching.done(
-      hadiths.length === 0
-        ? "No matching hadith in our library"
-        : `Found ${hadiths.length} hadith that might help`,
-      [
-        ...searched.map((q) => `Searched for “${q}”`),
-        failed > 0 ? `${failed} of ${results.length} searches failed; answered from the rest` : "",
-        ...hadiths.map(describeHit),
-      ],
-    );
-    let traversal: TraversalStep[] = phrasings.map((q) => ({
-      from: request.question,
-      edge: `search:${q}`,
-      to: "phrasing",
-      status: "verified" as const,
-    }));
-
-    if (depth === "detailed" && deps.expander) {
-      const looking = trail.start("expand", "Looking for related hadith");
-      const expanded = await deps.expander.expand(
-        { question: decision.standalone, language: request.language, limit },
-        hadiths,
-        [request.question, ...phrasings],
-        meter.record,
-      );
-      closeExpandStep(looking, hadiths, expanded.hadiths, expanded.steps);
-      hadiths = expanded.hadiths;
-      traversal = [...traversal, ...expanded.steps];
-    }
-
-    return { hadiths, traversal, tried: [request.question, ...phrasings] };
   }
 
   /**
@@ -579,34 +480,6 @@ function wroteTitle(p: Plan): string {
   return p.route === "chat" ? "Reply written" : "Answer written";
 }
 
-/** A search hit as the reader would look it up. */
-function describeHit(h: RetrievedHadith): string {
-  return h.chapterName ? `${h.reference} (${h.chapterName})` : h.reference;
-}
-
-/** Close an expand step from what the expander actually returned. */
-function closeExpandStep(
-  step: StepHandle,
-  before: readonly RetrievedHadith[],
-  after: readonly RetrievedHadith[],
-  steps: readonly { from: string; edge: string; to: string }[],
-): void {
-  const had = new Set(before.map((h) => h.hadithId));
-  const added = after.filter((h) => !had.has(h.hadithId));
-  const searches = steps.filter((s) => s.edge.startsWith("search:"));
-  const links = steps.length - searches.length;
-  step.done(
-    added.length === 0
-      ? "No others found"
-      : `Found ${added.length} more`,
-    [
-      ...searches.map((s) => `Searched again for “${s.edge.slice("search:".length)}” (${s.to})`),
-      links > 0 ? `Followed ${links} link${links === 1 ? "" : "s"} between related hadith` : "",
-      ...added.map(describeHit),
-    ],
-  );
-}
-
 /** Citation markers the validator will strip, said out loud. */
 function markerNote(prose: string, allowed: ReadonlySet<string>): string[] {
   const stray = [...prose.matchAll(/\[(\d+)\]/g)].filter((m) => {
@@ -616,33 +489,6 @@ function markerNote(prose: string, allowed: ReadonlySet<string>): string[] {
   return stray > 0
     ? [`Removed ${stray} reference marker${stray === 1 ? "" : "s"} that pointed at no source`]
     : [];
-}
-
-/** Run the judge inside its own step, so the verdict and its reason are shown. */
-async function judgeStep(
-  trail: Trail,
-  llm: LlmClient,
-  question: string,
-  hadiths: readonly RetrievedHadith[],
-  sources: string,
-  meter: Meter,
-): Promise<Sufficiency> {
-  // No narrations, no judgement: the search step has already said so.
-  if (hadiths.length === 0) return "none";
-  const one = hadiths.length === 1;
-  const step = trail.start("judge", `Checking if ${one ? "it answers" : "they answer"} your question`);
-  const result = await judge(llm, question, hadiths, sources, meter, (m) => step.model(m));
-  if (result.failed) {
-    step.fail("Could not be sure they answer it, so treating this as a partial answer");
-    return result.verdict;
-  }
-  const title = {
-    sufficient: one ? "It answers your question" : "They answer your question",
-    partial: one ? "It answers part of your question" : "They answer part of your question",
-    none: one ? "It does not answer your question" : "None of them answer your question",
-  }[result.verdict];
-  step.done(title, [result.reason]);
-  return result.verdict;
 }
 
 function noEvidenceMessage(request: AskRequest): string {
@@ -719,33 +565,6 @@ export function quotations(prose: string): string[] {
     .filter((q) => q.split(/\.\.\.|…/).some((piece) => normaliseForQuote(piece).split(" ").filter(Boolean).length >= MIN_QUOTE_WORDS));
 }
 
-/** Round-robin merge, first occurrence wins. Exported for tests. */
-export function interleave(lists: readonly (readonly RetrievedHadith[])[]): RetrievedHadith[] {
-  const out: RetrievedHadith[] = [];
-  const seen = new Set<string>();
-  const longest = Math.max(0, ...lists.map((l) => l.length));
-  for (let i = 0; i < longest; i += 1) {
-    for (const list of lists) {
-      const h = list[i];
-      if (!h || seen.has(h.hadithId)) continue;
-      seen.add(h.hadithId);
-      out.push(h);
-    }
-  }
-  return out;
-}
-
-type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
-
-/** A promise that never rejects, so an unused speculative search cannot
- *  surface as an unhandled rejection. */
-function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
-  return promise.then(
-    (value) => ({ ok: true as const, value }),
-    (error: unknown) => ({ ok: false as const, error }),
-  );
-}
-
 /* ────────────────────────────────────────────────────────────────────────────
  * Grounding
  * ────────────────────────────────────────────────────────────────────────── */
@@ -771,95 +590,6 @@ export function validateCitations(prose: string, allowedIds: ReadonlySet<string>
     const index = Number(digits);
     return index >= 1 && index <= count ? marker : "";
   });
-}
-
-/**
- * Did the corpus actually support an answer?
- *
- * `none` is a first-class outcome, not an error. If refusing looked like
- * failure and answering looked like success, the system would be under quiet
- * pressure to answer — so it is modelled explicitly and rendered as a designed
- * state.
- *
- * ┌─ Why this is a model call and not a count ─────────────────────────────┐
- * │ The first version returned "sufficient" for three or more narrations.  │
- * │ Observed immediately: eight narrations retrieved for a question about  │
- * │ swallowing water during wudu, none of which addressed it — the answer  │
- * │ correctly said so at length while the metadata beside it said          │
- * │ "sufficient". A label that contradicts the prose it labels is worse    │
- * │ than no label, because the UI renders it as a confidence signal.       │
- * │                                                                       │
- * │ Retrieval similarity cannot settle this either: a narration can be     │
- * │ the closest thing in the corpus and still not bear on the question.    │
- * │ Judging relevance is a reading task, so it is given to the cheapest    │
- * │ model — `reflection` was already configured as a job for exactly this. │
- * └────────────────────────────────────────────────────────────────────────┘
- *
- * Fails toward `partial` rather than `sufficient`. If the judgement itself
- * errors, claiming the evidence was adequate is the one answer that could
- * mislead; admitting a gap cannot.
- */
-async function judge(
-  llm: LlmClient,
-  question: string,
-  hadiths: readonly RetrievedHadith[],
-  sources: string,
-  meter: { record: (u: TokenUsage) => void },
-  onModel?: (model: string) => void,
-): Promise<{ verdict: Sufficiency; reason: string; failed: boolean }> {
-  if (hadiths.length === 0) return { verdict: "none", reason: "", failed: false };
-
-  try {
-    const verdict = await llm.complete({
-      job: "reflection",
-      system: [
-        "You judge whether a set of narrations answers a question. You do not",
-        "answer it yourself.",
-        "",
-        "Reply on one line: one word, then a dash, then one short sentence",
-        "saying which numbered narrations bear on the question and why. The",
-        "sentence is shown to the reader; never state a ruling in it.",
-        "  sufficient — the narrations directly address what was asked",
-        "  partial    — they bear on it but leave the specific question open",
-        "  none       — they do not address what was asked at all",
-        "",
-        "Being close in subject is not the same as addressing the question. A",
-        "narration about breaking a fast deliberately does not address an",
-        "accident. A chain of narration with no text addresses nothing.",
-      ].join("\n"),
-      messages: [
-        { role: "user", content: `Question: ${question}\n\nNarrations:\n${sources}` },
-      ],
-      onUsage: meter.record,
-      ...(onModel ? { onModel } : {}),
-    });
-
-    return parseVerdict(verdict);
-  } catch {
-    // A failed judgement must not claim the evidence was adequate.
-    return { verdict: "partial", reason: "", failed: true };
-  }
-}
-
-/**
- * Read "word — reason". The word decides; the reason is only shown.
- *
- * Anything that does not start with `sufficient` or `none` is `partial`, as
- * before the reason existed: the format change must not make a malformed
- * reply read as adequate evidence. Exported for tests.
- */
-export function parseVerdict(reply: string): { verdict: Sufficiency; reason: string; failed: false } {
-  const text = reply.trim();
-  // Leading bold is markup some models add; it is not a hedge.
-  const word = text.replace(/^\*+\s*/, "").toLowerCase();
-  const verdict: Sufficiency = word.startsWith("sufficient") ? "sufficient" : word.startsWith("none") ? "none" : "partial";
-  const reason = text
-    .replace(/^\**\s*(sufficient|partial|none)\b\**/i, "")
-    .replace(/^[\s:—–\-.,]+/, "")
-    .split("\n")[0]!
-    .trim()
-    .slice(0, 300);
-  return { verdict, reason, failed: false };
 }
 
 /**
@@ -918,6 +648,10 @@ function toCitation(h: RetrievedHadith): Citation {
 function describeMatch(h: RetrievedHadith): string {
   if (h.via.kind === "traversal") return `reached from ${h.via.from} via ${h.via.edge}`;
   switch (h.via.matched) {
+    case "reference":
+      return "asked for by its reference";
+    case "words":
+      return "contains the words searched for";
     case "question":
       return "matched a question this narration answers";
     case "scenario":
@@ -937,7 +671,7 @@ function describeMatch(h: RetrievedHadith): string {
  * Stated so nobody reads this as finished:
  *
  * - **Hadith only.** The router can tell a Qur'an question from a hadith one,
- *   but the retriever reads only hadith vectors, so both go to the same
+ *   but the library searches only hadith, so both go to the same
  *   search. When verses and tafsir are searchable, a model choosing among
  *   search tools starts to earn its cost over a fixed route — see adr-017.
  * - **The router is unmeasured.** Its tests check parsing and fallbacks, not

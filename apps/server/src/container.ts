@@ -15,11 +15,10 @@ import {
   createFixtureAgent,
   createModelClient,
   createOpenRouterEmbeddings,
-  createEvidenceExpander,
+  createLibrary,
   librarySummary,
   recentTurns,
   createReranker,
-  createRetriever,
   createVectorStore,
   type Agent,
   type Database,
@@ -87,27 +86,11 @@ export function createContainer(env: Env, options: ContainerOptions = {}): Conta
     appName: "Ilmi AI",
   });
 
-  const baseRetriever = createRetriever({
+  const library = createLibrary({
     db,
     vectors,
     rerank: reranker,
-    embed: async (text, role) => {
-      const [vector] = await embedder.embed([text], { role });
-      return vector!;
-    },
-  });
-
-  // Detailed answers look again after their first round: a gap-driven search
-  // and one hop along what the corpus itself connects. Concise answers stop
-  // after the router's phrasings. RETRIEVAL_ROUNDS used to switch this on for
-  // every answer; it now sets how many extra rounds a detailed answer gets,
-  // and 0 means the default of one.
-  const expander = createEvidenceExpander({
-    base: baseRetriever,
-    db,
-    llm,
-    maxRounds: env.RETRIEVAL_ROUNDS > 0 ? env.RETRIEVAL_ROUNDS : 1,
-    traversalLimit: env.TRAVERSAL_LIMIT,
+    embed: (texts) => embedder.embed(texts, { role: "query" }),
   });
 
   // The real agent now. The fixture remains selectable because it is useful
@@ -117,10 +100,10 @@ export function createContainer(env: Env, options: ContainerOptions = {}): Conta
     ? createFixtureAgent()
     : createAgent({
         llm,
-        retriever: baseRetriever,
-        expander,
+        library,
+        ...(env.RETRIEVAL_ROUNDS > 0 ? { detailedRounds: env.RETRIEVAL_ROUNDS } : {}),
         history: (conversationId) => recentTurns(db, conversationId),
-        library: describeLibrary(db),
+        describeLibrary: describeLibrary(db),
       });
 
   return {
@@ -159,10 +142,11 @@ function describeLibrary(db: Database): () => Promise<string> {
 }
 
 /** The `MODEL_<JOB>` overrides that are set, keyed by job. */
-export function modelOverrides(env: Pick<Env, "MODEL_ROUTE" | "MODEL_QUICK" | "MODEL_REFLECTION" | "MODEL_GENERATION">) {
-  const out: Partial<Record<"route" | "quick" | "reflection" | "generation", string>> = {};
+export function modelOverrides(env: Pick<Env, "MODEL_ROUTE" | "MODEL_QUICK" | "MODEL_PLAN" | "MODEL_REFLECTION" | "MODEL_GENERATION">) {
+  const out: Partial<Record<"route" | "quick" | "plan" | "reflection" | "generation", string>> = {};
   if (env.MODEL_ROUTE) out.route = env.MODEL_ROUTE;
   if (env.MODEL_QUICK) out.quick = env.MODEL_QUICK;
+  if (env.MODEL_PLAN) out.plan = env.MODEL_PLAN;
   if (env.MODEL_REFLECTION) out.reflection = env.MODEL_REFLECTION;
   if (env.MODEL_GENERATION) out.generation = env.MODEL_GENERATION;
   return out;

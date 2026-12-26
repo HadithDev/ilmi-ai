@@ -5,9 +5,10 @@
  * was never retrieved, which is why the eval harness measures THIS interface
  * directly rather than going through HTTP.
  *
- * The shape: embed the question once, search each vector kind separately, fuse
- * by rank, then gate. Traversal from the search entry point is deliberately
- * not here yet — see "What this does not do" at the foot of the file.
+ * One search for one text: embed it, search each vector kind separately, fuse
+ * by rank, then gate. Answers no longer come from this. They use `library.ts`,
+ * which searches many ways and ranks once; this stays as the baseline that
+ * `ops/search-eval.ts` measures it against, and the eval harness's port.
  */
 
 import {
@@ -174,7 +175,7 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
  * with the citation instead, so the reader is told rather than the evidence
  * being hidden. See adr-007.
  */
-function gateMatch(hit: FusedHit): { ok: true } | { ok: false; why: string } {
+export function gateMatch(hit: FusedHit): { ok: true } | { ok: false; why: string } {
   if (!RETRIEVAL_GRADE_FILTER.includes(hit.grade as Grade)) {
     return { ok: false, why: `grade ${hit.grade}` };
   }
@@ -234,7 +235,10 @@ async function rerankCitable(
   });
 }
 
-function toRetrieved(hit: FusedHit, node: HydratedHadith): RetrievedHadith {
+export function toRetrieved(
+  hit: Pick<FusedHit, "score" | "bestLanguage"> & { bestKind: FusedHit["bestKind"] | "words" | "reference" },
+  node: HydratedHadith,
+): RetrievedHadith {
   const text: Partial<Record<Language, string>> = {};
   if (node.matnAr) text.ar = node.matnAr;
   if (node.matnEn) text.en = node.matnEn;

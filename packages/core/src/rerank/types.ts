@@ -25,7 +25,7 @@
 export interface RerankCandidate {
   /** Opaque to the reranker; returned so the caller can rejoin its own data. */
   id: string;
-  /** What the model reads. The matched text, not the whole narration. */
+  /** What the model reads: the narration itself, never text we generated. */
   text: string;
 }
 

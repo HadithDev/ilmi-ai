@@ -84,6 +84,7 @@ does not serve the current phase does not go in.
 | [[adr-024-tafsir-lives-in-ilmi]] | Tafsir lives in Ilmi's database; QUL's is imported here; Muslim Tube reads tafsir from Ilmi |
 | [[adr-026-tafsir-import-append-only]] | Tafsir is imported append-only from a committed manifest of QUL links, checked by md5, one verified transaction per edition |
 | [[adr-027-open-models-only]] | No Claude anywhere: open default and open fallback for every job, OpenRouter the only provider |
+| [[adr-028-plan-search-read]] | Plan, search by meaning and word, rank once, read each hadith, look again; why no graph |
 
 ## Related
 

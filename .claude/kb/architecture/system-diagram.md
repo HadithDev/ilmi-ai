@@ -31,7 +31,7 @@ flowchart TB
     QD[("Qdrant<br/>4 collections, one per kind<br/>derived · host path · no backup")]
     SERVER["apps/server<br/>Bun + Hono"]
     ROUTER["router (GLM 5.3 Flash)<br/>chat · general · evidence"]
-    RETRIEVE["retriever<br/>embed once · RRF · gate · hydrate · rerank"]
+    RETRIEVE["plan · search · read<br/>meaning + words · gate · rerank · accept"]
     WRITER["judge (DeepSeek V4.1 Flash)<br/>writer (GLM 5.4)<br/>quote check · citation check"]
 
     Q --> INGEST --> PG

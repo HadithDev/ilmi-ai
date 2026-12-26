@@ -68,17 +68,6 @@ const EnvSchema = z.object({
    * nothing.
    */
   /**
-   * Extra rounds of search a DETAILED answer gets after its first, each
-   * planned from what the previous ones found. 0 means the default of one.
-   * Concise answers never take extra rounds. (Until adr-017 this switched
-   * multi-round search on for every answer, and 0 meant single-shot.)
-   *
-   * Capped low on purpose. An uncapped loop is how one question costs twenty
-   * dollars, and the marginal round is worth progressively less: if two
-   * rounds have not found the evidence, the corpus usually does not contain
-   * it, and saying so is a correct answer.
-   */
-  /**
    * OpenRouter model id per job, replacing its default in `JOB_CONFIG`
    * (adr-018). Unset keeps the default. A failing model falls back to the
    * job's open fallback model for that call and logs a warning, so a typo
@@ -87,23 +76,26 @@ const EnvSchema = z.object({
    *
    *   MODEL_ROUTE       the router: chat / general / evidence, as JSON
    *   MODEL_QUICK       small-talk replies and the no-evidence reply
-   *   MODEL_REFLECTION  the relevance judge and the search planner
+   *   MODEL_PLAN        what to search the library for
+   *   MODEL_REFLECTION  reads each hadith found and says which ones answer
    *   MODEL_GENERATION  the answer writer, sourced and general
    */
   MODEL_ROUTE: z.string().min(1).optional(),
   MODEL_QUICK: z.string().min(1).optional(),
+  MODEL_PLAN: z.string().min(1).optional(),
   MODEL_REFLECTION: z.string().min(1).optional(),
   MODEL_GENERATION: z.string().min(1).optional(),
-  RETRIEVAL_ROUNDS: z.coerce.number().int().min(0).max(4).default(0),
   /**
-   * Narrations traversal may add — kitab siblings and shared narrators.
+   * Extra rounds of search a DETAILED answer may take, each aimed at what the
+   * last one left open. 0 means the default of two. A concise answer may take
+   * one, whatever this says.
    *
-   * Unranked by construction: they arrive on the corpus's authority rather
-   * than by similarity to the question, so a large number dilutes the
-   * evidence instead of strengthening it.
+   * Capped low on purpose. An uncapped loop is how one question costs twenty
+   * dollars, and the marginal round is worth progressively less: if two
+   * rounds have not found the evidence, the corpus usually does not contain
+   * it, and saying so is a correct answer.
    */
-  TRAVERSAL_LIMIT: z.coerce.number().int().min(0).max(20).default(6),
-
+  RETRIEVAL_ROUNDS: z.coerce.number().int().min(0).max(4).default(0),
   RERANK_PROVIDER: z.enum(["none", "openrouter"]).default("none"),
   /** Overridable so a cheaper or self-hosted model can be tried without a deploy. */
   RERANK_MODEL: z.string().min(1).optional(),
