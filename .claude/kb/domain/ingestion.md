@@ -1,6 +1,6 @@
 ---
 title: Ingestion — how the corpus gets here
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Ingestion
@@ -12,7 +12,7 @@ updated: 2026-12-17
 
 Hadith and the Qur'an are derived from the Hadith Translation system. **Tafsir is the exception**:
 it is imported straight into Ilmi, from QUL and from Hadith Translation's 15 editions
-([[adr-024-tafsir-lives-in-ilmi]], not built). Nothing is authored here either way. Books go to
+([[adr-024-tafsir-lives-in-ilmi]]; the QUL import is built, see [[tafsir]]). Nothing is authored here either way. Books go to
 Hadith Translation first ([[adr-022-one-writer-per-data-kind]]); the question bank lives here
 (ADR-023).
 Design reasoning for the trust model is in [[adr-005-epistemic-typing]]; the contract of record is

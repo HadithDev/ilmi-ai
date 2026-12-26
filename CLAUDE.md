@@ -61,7 +61,8 @@ two versions of the truth.
 
 1. **Hadith** — the current focus. Arrives from the Hadith Translation system.
 2. **The Qur'an** — complete, already ingested, with English and Urdu translations.
-3. **Tafsir** — 15 editions, already ingested, unreviewed.
+3. **Tafsir** — 107 QUL editions imported into Postgres (2026-12-26), unreviewed and not yet
+   searched. See `domain/tafsir.md`.
 4. **Books** — thousands of them, the long game. Fiqh across the madhahib, usul, sira, falsafa.
    Not yet started. **Do not build anything that assumes hadith is the only corpus.**
 

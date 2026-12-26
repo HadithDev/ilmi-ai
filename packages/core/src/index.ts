@@ -21,3 +21,4 @@ export * from "./vectors/index.ts";
 export * from "./rerank/index.ts";
 export * from "./corpus/index.ts";
 export * from "./questions/index.ts";
+export * from "./tafsir/index.ts";

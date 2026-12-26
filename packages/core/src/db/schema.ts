@@ -17,6 +17,8 @@
  */
 
 import {
+  bigint,
+  bigserial,
   boolean,
   index,
   jsonb,
@@ -25,6 +27,7 @@ import {
   integer,
   real,
   serial,
+  smallint,
   vector,
   text,
   timestamp,
@@ -439,6 +442,95 @@ export const questionHarvests = pgTable("question_harvests", {
   report: jsonb("report"),
   error: text("error"),
 });
+
+/**
+ * The tafsir corpus (adr-024, adr-026), owned here. Append-only: an import
+ * never updates or deletes a section; a changed source file becomes a new
+ * import and the edition's `currentImportId` moves to it. Read through the
+ * `tafsir_current_sections` view. See domain/tafsir.md.
+ */
+export const tafsirEditions = pgTable("tafsir_editions", {
+  /** `<source>:<source id>`, e.g. `qul:22`. */
+  editionId: text("edition_id").primaryKey(),
+  source: text("source").notNull(),
+  sourceRef: text("source_ref").notNull(),
+  slug: text("slug").notNull(),
+  name: text("name").notNull(),
+  /** The mufassir. NULL until filled: QUL's data does not carry it. */
+  author: text("author"),
+  language: varchar("language", { length: 8 }).notNull(),
+  languageName: text("language_name").notNull(),
+  rung: varchar("rung", { length: 24 }).notNull().default("interpretation"),
+  reviewState: varchar("review_state", { length: 16 }).notNull().default("imported"),
+  /** `unconfirmed` | `cleared` | `refused`. Only `cleared` may reach a user. */
+  licenceState: varchar("licence_state", { length: 16 }).notNull().default("unconfirmed"),
+  currentImportId: integer("current_import_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The import log: one row per attempt at one edition's file, failures included. */
+export const tafsirImports = pgTable(
+  "tafsir_imports",
+  {
+    id: serial("id").primaryKey(),
+    editionId: text("edition_id")
+      .notNull()
+      .references(() => tafsirEditions.editionId),
+    sourceUrl: text("source_url").notNull(),
+    sourceFile: text("source_file").notNull(),
+    sourceMd5: varchar("source_md5", { length: 32 }).notNull(),
+    sourceBytes: integer("source_bytes").notNull(),
+    sourceUpdatedOn: text("source_updated_on"),
+    /** `running` | `complete` | `failed`. */
+    status: varchar("status", { length: 16 }).notNull(),
+    rowsInFile: integer("rows_in_file"),
+    distinctAyahs: integer("distinct_ayahs"),
+    duplicateRows: integer("duplicate_rows"),
+    sections: integer("sections"),
+    uncoveredAyahs: integer("uncovered_ayahs"),
+    htmlChars: bigint("html_chars", { mode: "number" }),
+    plainChars: bigint("plain_chars", { mode: "number" }),
+    /** md5 of all section html in reading order; file and database must agree. */
+    contentMd5: varchar("content_md5", { length: 32 }),
+    anomalies: jsonb("anomalies"),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [index("tafsir_imports_edition_idx").on(table.editionId)],
+);
+
+export const tafsirSections = pgTable(
+  "tafsir_sections",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    importId: integer("import_id")
+      .notNull()
+      .references(() => tafsirImports.id),
+    editionId: text("edition_id")
+      .notNull()
+      .references(() => tafsirEditions.editionId),
+    /** The first ayah of the passage (QUL's group_ayah_key). */
+    ayahKey: text("ayah_key").notNull(),
+    fromSurah: smallint("from_surah").notNull(),
+    fromAyah: smallint("from_ayah").notNull(),
+    toSurah: smallint("to_surah").notNull(),
+    toAyah: smallint("to_ayah").notNull(),
+    /** Every ayah this passage explains. */
+    ayahKeys: text("ayah_keys").array().notNull(),
+    /** As shipped. Never edited. */
+    textHtml: text("text_html").notNull(),
+    /** Derived from textHtml for models and search. */
+    textPlain: text("text_plain").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("tafsir_sections_import_ayah_idx").on(table.importId, table.ayahKey),
+    index("tafsir_sections_ayah_keys_idx").using("gin", table.ayahKeys),
+    index("tafsir_sections_edition_idx").on(table.editionId, table.fromSurah, table.fromAyah),
+  ],
+);
 
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;

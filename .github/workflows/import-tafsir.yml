@@ -1,0 +1,121 @@
+name: Import tafsir
+
+# Runs `apps/server/src/ops/import-tafsir.ts` as a one-off ECS task on the
+# deployed ilmi-server image: downloads the QUL tafsir exports listed in
+# packages/core/src/tafsir/qul-tafsir-sources.json, checks each against its
+# recorded size and md5, and appends it to tafsir_sections. See adr-026 and
+# domain/tafsir.md.
+#
+# Writes only tafsir_editions, tafsir_imports and tafsir_sections, and counts
+# every other table before and after. Re-running is safe: an edition already
+# imported from the same file is skipped. Spends nothing.
+#
+# Two ways to start it: "Run workflow" in the Actions tab, or a commit to main
+# that changes .github/tafsir-import-request.json. Never put that commit in
+# the same merge as importer changes: this runs on the image already deployed.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/tafsir-import-request.json']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Comma-separated QUL slugs or ids (blank = all 108)
+        required: false
+
+concurrency:
+  group: import-tafsir
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-2
+  CLUSTER: hadith-cluster
+  CAPACITY_PROVIDER: hadith-ec2-cp
+
+jobs:
+  import:
+    name: Import
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: .github/tafsir-import-request.json
+          sparse-checkout-cone-mode: false
+
+      - name: Resolve inputs
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_ONLY: ${{ inputs.only }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "push" ]; then
+            ONLY=$(jq -r '.only // ""' .github/tafsir-import-request.json)
+          else
+            ONLY=$IN_ONLY
+          fi
+          # Goes into GITHUB_ENV, so a newline would inject a variable.
+          [[ "$ONLY" =~ ^[a-z0-9,-]*$ ]] || { echo "bad only: $ONLY"; exit 1; }
+          echo "ONLY=$ONLY" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: arn:aws:iam::307299358414:role/githubActionsDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run the import task
+        run: |
+          set -euo pipefail
+          # 2 GiB for this task only: a full run peaked at 720 MB locally
+          # (2026-12-26), too near the server's 1 GiB limit to trust.
+          overrides=$(jq -n --arg only "$ONLY" \
+            '{containerOverrides: [{
+                name: "server",
+                command: ["bun", "run", "dist/import-tafsir.js"],
+                memory: 2048,
+                memoryReservation: 1024,
+                environment: ([{name: "TAFSIR_ONLY", value: $only}] | map(select(.value != "")))
+              }]}')
+
+          arn=$(aws ecs run-task --cluster "$CLUSTER" \
+            --task-definition ilmi-server \
+            --capacity-provider-strategy capacityProvider=$CAPACITY_PROVIDER,weight=1 \
+            --started-by "tafsir-${GITHUB_RUN_ID}" \
+            --overrides "$overrides" \
+            --query 'tasks[0].taskArn' --output text)
+          echo "task $arn"
+          echo "TASK_ARN=$arn" >> "$GITHUB_ENV"
+
+          # `tasks-stopped` gives up after ten minutes; wait in rounds.
+          for _ in 1 2 3 4 5 6; do
+            aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$arn" && break || true
+          done
+
+      - name: Print the output
+        if: always() && env.TASK_ARN != ''
+        run: |
+          set -euo pipefail
+          id="${TASK_ARN##*/}"
+          token=""
+          while :; do
+            if [ -z "$token" ]; then
+              page=$(aws logs get-log-events --log-group-name /ecs/ilmi-server \
+                --log-stream-name "ecs/server/$id" --start-from-head)
+            else
+              page=$(aws logs get-log-events --log-group-name /ecs/ilmi-server \
+                --log-stream-name "ecs/server/$id" --start-from-head --next-token "$token")
+            fi
+            echo "$page" | jq -r '.events[].message'
+            next=$(echo "$page" | jq -r '.nextForwardToken')
+            [ "$next" = "$token" ] && break
+            token="$next"
+          done
+          code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "exit code $code"
+          [ "$code" = "0" ]

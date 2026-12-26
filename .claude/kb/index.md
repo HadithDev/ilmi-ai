@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Ilmi AI — knowledge base
@@ -37,6 +37,7 @@ does not serve the current phase does not go in.
 | [[library]] | What the corpus holds, and the page that shows it |
 | [[guardrails]] | Grounding, attribution, disagreement, the no-fatwa boundary |
 | [[channels]] | How another product asks a question, and who owns the conversation |
+| [[tafsir]] | The tafsir Ilmi owns: 107 QUL editions, their tables, the import log, and the files' quirks |
 | [[question-bank]] | What Muslims ask on other platforms, ranked — and why answers never read it |
 
 ## Delivery
@@ -80,6 +81,8 @@ does not serve the current phase does not go in.
 | [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison, Claude as fallback |
 | [[adr-019-glm-writer-and-models-in-repo]] | GLM 5.4 writes the answers; the model per step is set in `infra/ecs/models.json` and applied at deploy |
 | [[adr-023-question-bank-in-ilmi]] | The harvested question bank lives in Ilmi's Postgres, never in a vector index; carved out of ADR-022 |
+| [[adr-024-tafsir-lives-in-ilmi]] | Tafsir lives in Ilmi's database; QUL's is imported here; Muslim Tube reads tafsir from Ilmi |
+| [[adr-026-tafsir-import-append-only]] | Tafsir is imported append-only from a committed manifest of QUL links, checked by md5, one verified transaction per edition |
 
 ## Related
 

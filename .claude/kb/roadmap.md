@@ -1,6 +1,6 @@
 ---
 title: Roadmap — the phases, and what not to build yet
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Roadmap
@@ -66,7 +66,7 @@ list, so today's baseline is a perfect score over nothing. Fix that first; see [
 | **C1** | Book corpus model — Book, Author, Edition, Passage with page-exact addressing | A book citation names a page a researcher can open |
 | **C2** | **Positions as first-class objects** — `Issue`, `Position`, `HELD_BY` a school or scholar | "What do the four schools say about X" is a query, not a hope |
 | **C3** | Review path for books | A book's provenance and review state are explicit, not assumed |
-| **C4** | Tafsir corpus owned here — table and projection, QUL importer keeping the raw files, one-off copy of Hadith Translation's 15 editions, retrieval over tafsir | Ilmi cites a named mufassir's section; Muslim Tube could read tafsir from Ilmi. [[adr-024-tafsir-lives-in-ilmi]] |
+| **C4** | Tafsir corpus owned here — ~~table and QUL importer~~ **built 2026-12-26** ([[tafsir]], [[adr-026-tafsir-import-append-only]]); still to do: raw files in object storage, author per edition, one-off copy of Hadith Translation's 15 editions, retrieval over tafsir | Ilmi cites a named mufassir's section; Muslim Tube could read tafsir from Ilmi. [[adr-024-tafsir-lives-in-ilmi]] |
 
 **C2 is the one worth thinking about early even though it is built last**, because what it needs
 from the data may change what enrichment should extract — and re-enriching is cheap only while the
