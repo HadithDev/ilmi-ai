@@ -123,6 +123,9 @@ Embeddings are `baai/bge-m3`; the reranker is above.
 - An empty string in `models.json` removes the variable and puts that step back on its default.
 - A model that fails (any error except HTTP 402) is retried once on the job's fallback and logged as
   a warning, "model failed, using fallback". Streams fall back only before the first byte.
+- **Planning and reading do not think.** Measured 2026-12-26: as accurate as low effort, 3.2 s against
+  17.5 s for the two (medians), a third of the cost. Numbers:
+  `eval/reports/2026-12-26-search-comparison.md`.
 - `reasoning` is sent on every call, because open models otherwise think at high or max effort. Asked
   for none, a model that cannot stop (GLM 5.4, GLM 5.3 Flash) gets low effort and 2,000 extra tokens.
   Asking GLM for none is refused outright, which put Opus behind every concise answer until
