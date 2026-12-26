@@ -313,6 +313,11 @@ export function createAgent(deps: AgentDeps): Agent {
         ...p.llmRequest,
         messages: [...p.llmRequest.messages, { role: "user", content: repairMessage(found) }],
         useFallback: true,
+        // The answer is already worked out; this only corrects its wording. At
+        // the detailed answer's medium effort DeepSeek V4 Pro thought for about
+        // a minute, and two answers in 19 took 79 and 98 seconds
+        // (eval/reports/2026-12-26-urdu-arabic.md).
+        effort: null,
         onModel: (m) => checking.model(m),
       })
       // A failed repair is no reason to lose the answer it was repairing.
@@ -320,6 +325,9 @@ export function createAgent(deps: AgentDeps): Agent {
     const after = rewritten === null ? found : faultsIn(rewritten);
     const better =
       rewritten !== null &&
+      // The backup once answered an Arabic question in English, which quotes
+      // soundly and is still the wrong answer to put in its place.
+      mostlyArabic(rewritten) === mostlyArabic(prose) &&
       rewritten.trim() !== "" &&
       (after.quotes.length < found.quotes.length ||
         (after.quotes.length === found.quotes.length && after.words.length < found.words.length));
@@ -557,8 +565,8 @@ function repairMessage({ quotes, words }: Faults): string {
           "Write every word in the language of the answer.",
         ]
       : []),
-    "Write the answer again, following every rule above. Write only the answer, with nothing",
-    "about this correction.",
+    "Write the answer again in the same language, following every rule above. Write only the",
+    "answer, with nothing about this correction.",
   ].join("\n");
 }
 
@@ -612,6 +620,13 @@ export function unverifiedQuotes(prose: string, normalisedSources: string): stri
   return bad;
 }
 
+/** Whether a text is written mainly in Arabic script, as Urdu and Arabic are. */
+function mostlyArabic(text: string): boolean {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const arabic = text.match(/\p{Script=Arabic}/gu)?.length ?? 0;
+  return arabic > letters / 2;
+}
+
 /**
  * Words in `prose` that belong to another language, such as "предостав" or
  * "رperPage" in the middle of an Urdu sentence.
@@ -629,11 +644,9 @@ export function unverifiedQuotes(prose: string, normalisedSources: string): stri
  * Latin names. Exported for tests.
  */
 export function strayWords(prose: string, question: string, normalisedSources: string): string[] {
-  const letters = prose.match(/\p{L}/gu)?.length ?? 0;
-  const arabic = prose.match(/\p{Script=Arabic}/gu)?.length ?? 0;
-  const mostlyArabic = arabic > letters / 2;
+  const arabicScript = mostlyArabic(prose);
   const sourced = normalisedSources !== "";
-  if (!mostlyArabic && !sourced) return [];
+  if (!arabicScript && !sourced) return [];
   const known = new Set(`${normaliseForQuote(question)} ${normalisedSources}`.split(" "));
 
   // Split on everything but letters, marks and joiners, so "[1]" and
@@ -642,7 +655,7 @@ export function strayWords(prose: string, question: string, normalisedSources: s
   const stray = words.filter((word) => {
     if (known.has(normaliseForQuote(word))) return false;
     if (/[^\p{Script=Arabic}\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(word)) return true;
-    if (!mostlyArabic || !/\p{Script=Latin}/u.test(word)) return false;
+    if (!arabicScript || !/\p{Script=Latin}/u.test(word)) return false;
     if (/\p{Script=Arabic}/u.test(word)) return true;
     return /[^\x00-\x7f]/.test(word) || (sourced && /^[a-z]{2,}/.test(word));
   });

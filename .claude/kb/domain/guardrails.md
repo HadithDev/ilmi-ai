@@ -59,7 +59,8 @@ is checked mechanically, on **evidence answers only**:
   one loose quote. That is a choice, and it means the check is not a hard gate.
 - **Stray words** go through the same rewrite, on every route: a word from another language in an Urdu
   or Arabic answer, such as "предостав" (`strayWords`, [[adr-030-clean-urdu-and-arabic]]). A rewrite is
-  kept if it quotes better, or quotes as well with fewer stray words.
+  kept if it quotes better, or quotes as well with fewer stray words, and only in the same script as the
+  answer. It is written without thinking: at medium effort it took about a minute.
 - In streaming, the prose has already gone out; the corrected answer replaces it in the `done` event.
 - Not covered: quotes shorter than 4 words, paraphrase without quotation marks, a quote assembled from
   two different sources, and a translation presented as a quote of the Arabic. Not measured for false

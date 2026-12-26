@@ -351,6 +351,12 @@ describe("stray words", () => {
     }
   });
 
+  it("never puts an English rewrite in place of an Urdu answer, and does not think over it", async () => {
+    const { res, calls } = await repairing("evidence", "Whoever eats forgetfully has not broken the fast.");
+    expect(res.answer).toBe(urdu);
+    expect(calls.at(-1)!.effort).toBeNull();
+  });
+
   it("does not trade a sound quote for a clean word", async () => {
     const { res } = await repairing("evidence", "حدیث میں ہے: ”یہ الفاظ کسی بھی حدیث میں نہیں ہیں“");
     expect(res.answer).toBe(urdu);
