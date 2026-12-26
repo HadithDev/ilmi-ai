@@ -1,6 +1,6 @@
 ---
 title: Retrieval — finding the evidence
-updated: 2026-12-13
+updated: 2026-12-26
 ---
 
 # Retrieval
@@ -36,7 +36,8 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
   (phrasings and references), expand, judge (verdict and its sentence), write, quotation check —
   each with the model that really served it, as `step` SSE events and in `AskResponse.trail`,
   stored in `messages.trail`. Built from outcomes in `agent.ts`, never from a stage list; no raw
-  reasoning is shown. See [[adr-020-live-work-trail]].
+  reasoning is shown. See [[adr-020-live-work-trail]]; the titles are worded for readers,
+  [[adr-025-step-titles-for-readers]].
 - **The router fails toward `evidence`** on any error or unparseable reply. It is unmeasured
   ([[known-issues]]).
 - **Depth** (`concise` default, `detailed`; request field, router may change it per message):

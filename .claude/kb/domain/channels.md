@@ -1,6 +1,6 @@
 ---
 title: Channels — how another product asks Ilmi a question
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Channels
@@ -66,7 +66,8 @@ grade was never assessed never shows a grade, and tafsir always names its author
 
 The stream carries `step` events (the live work trail) and `GET /conversations/:id` returns each
 message's stored `trail`; Muslim Tube's API passes both through untouched and its Ask screen renders
-them — see [[adr-020-live-work-trail]].
+them, titles only: it leaves out the model id and the duration — see [[adr-020-live-work-trail]] and
+[[adr-025-step-titles-for-readers]].
 
 `/v1/library` is called directly and is public to everyone — see [[library]].
 
