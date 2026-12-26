@@ -2,7 +2,8 @@
   "mode": "search",
   "route": "",
   "quick": "",
-  "plan": "deepseek/deepseek-v4.1-flash-1214",
-  "reflection": "deepseek/deepseek-v4.1-flash-1214",
-  "generation": ""
+  "plan": "",
+  "reflection": "",
+  "generation": "",
+  "effort": "none"
 }
