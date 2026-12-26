@@ -99,11 +99,13 @@ export function createOpenRouterLlmClient(config: OpenRouterChatConfig): LlmClie
    */
   function body(req: LlmRequest, stream: boolean, model: string) {
     const wanted: Effort | null = req.effort === undefined ? JOB_CONFIG[req.job].effort : req.effort;
+    const { temperature } = JOB_CONFIG[req.job];
     const effort: Effort | null = wanted ?? (mustReason.has(model) ? "low" : null);
 
     return {
       model,
       max_tokens: capFor(req) + (effort === "low" ? LOW_EFFORT_HEADROOM : 0),
+      ...(temperature === undefined ? {} : { temperature }),
       stream,
       // Without this the streamed response carries no usage at all and a
       // streamed answer would cost a user nothing against their allowance,

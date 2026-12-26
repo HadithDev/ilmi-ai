@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import type { AskRequest, AskResponse } from "@ilmi/contracts";
 import type { LlmClient, LlmRequest } from "../llm/client.ts";
 import type { Library, LibraryQuery, RetrievedHadith } from "../retrieval/index.ts";
-import { DEPTH_BUDGET, createAgent, normaliseForQuote, unverifiedQuotes } from "./agent.ts";
+import { DEPTH_BUDGET, createAgent, normaliseForQuote, strayWords, unverifiedQuotes } from "./agent.ts";
 import { READ_PER_ROUND, parseReading } from "./evidence.ts";
 import { parseDecision } from "./router.ts";
 import { parsePlan } from "./search-plan.ts";
@@ -312,6 +312,49 @@ describe("quotation check (adr-018)", () => {
     const writes = calls.filter((c) => c.job === "generation");
     expect(writes).toHaveLength(2);
     expect(writes[1]!.useFallback).toBe(true);
+  });
+});
+
+describe("stray words", () => {
+  const src = normaliseForQuote("جو روزے میں بھول کر کھا لے وہ اپنا روزہ پورا کرے");
+
+  it("finds a word from another language in an Urdu answer", () => {
+    // All three are from real answers on 2026-12-26.
+    expect(strayWords("کے بارے میں م предостав کردہ احادیث میں ہے [1]", "نماز", src)).toEqual(["предостав"]);
+    expect(strayWords("رperPageوالدین کے ساتھ حسن سلوک", "والدین", src)).toEqual(["رperPageوالدین"]);
+    expect(strayWords("یہ حدیث کی qualità کو ظاہر کرتا ہے", "صحیح کا مطلب؟", "")).toEqual(["qualità"]);
+  });
+
+  it("leaves names, the question's own words and other languages' answers alone", () => {
+    expect(strayWords("جو بھول کر کھائے وہ روزہ پورا کرے [1] (Sahih Bukhari 1933)", "روزہ", src)).toEqual([]);
+    expect(strayWords("لفظ hadith کا مطلب بات ہے، یہ یاد رکھیں", "hadith کیا ہے؟", src)).toEqual([]);
+    expect(strayWords("It is reported: “بھول کر کھا لے” [1], so the fast stands.", "q", src)).toEqual([]);
+    // An unsourced answer may hold an English email asked for in Urdu.
+    expect(strayWords("یہ لکھیں اور بھیج دیں، شکریہ کے ساتھ: please grant me leave", "ای میل", "")).toEqual([]);
+  });
+
+  const urdu = "جو بھول کر کھا لے اس کا روزہ предостав نہیں ٹوٹتا";
+  const repairing = async (route: string, second: string) => {
+    const { llm, calls } = fakeLlm({ route: { route, depth: "as_asked", standalone: "q" }, prose: urdu });
+    const once = llm.complete;
+    llm.complete = async (req) => (req.useFallback ? (await once(req), second) : once(req));
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("روزہ؟", { language: "ur" }), "c");
+    return { res, calls };
+  };
+
+  it("has the backup write the answer again, on any route", async () => {
+    for (const route of ["evidence", "general"]) {
+      const { res, calls } = await repairing(route, "جو بھول کر کھا لے اس کا روزہ نہیں ٹوٹتا");
+      expect(res.answer).toBe("جو بھول کر کھا لے اس کا روزہ نہیں ٹوٹتا");
+      expect(String(calls.at(-1)!.messages.at(-1)!.content)).toContain("предостав");
+      expect(res.trail.at(-1)!.title).toBe("Fixed a word that was out of place");
+    }
+  });
+
+  it("does not trade a sound quote for a clean word", async () => {
+    const { res } = await repairing("evidence", "حدیث میں ہے: ”یہ الفاظ کسی بھی حدیث میں نہیں ہیں“");
+    expect(res.answer).toBe(urdu);
+    expect(res.trail.at(-1)!.title).toBe("A word in this answer may be out of place");
   });
 });
 

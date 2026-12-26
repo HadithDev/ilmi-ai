@@ -116,7 +116,7 @@ every deploy; it wins over the defaults, and today equals them. The table is a c
 | `quick` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
 | `plan` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | `MODEL_PLAN` | Writes the first searches: phrasings and exact words. Structured output |
 | `reflection` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | `MODEL_REFLECTION` | Reads each hadith found, says which answer, and what to search next. Structured output |
-| `generation` | `z-ai/glm-5.4` | `deepseek/deepseek-v4-pro` | `MODEL_GENERATION` | The answer writer, evidence and general; the fallback also does the quote-check rewrite |
+| `generation` | `z-ai/glm-5.4` | `deepseek/deepseek-v4-pro` | `MODEL_GENERATION` | The answer writer, evidence and general; the fallback also repairs misquotes and stray words |
 | `enrichment` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | none | The `apps/enrich` worker. On hold; untested on the schema ([[enrichment]]) |
 | `query_transform` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | none | Not built |
 
@@ -132,7 +132,9 @@ Embeddings are `baai/bge-m3`; the reranker is above.
   for none, a model that cannot stop (GLM 5.4, GLM 5.3 Flash) gets low effort and 2,000 extra tokens.
   Asking GLM for none is refused outright, which put Opus behind every concise answer until
   2026-12-26. `provider: {require_parameters: true}` is sent with a schema.
-- The quotation check ([[guardrails]]) runs on every evidence answer.
+- **`generation` and `quick` run at temperature 0.3**; the other jobs send none, which means 1. At 1
+  GLM put foreign words into Urdu and Arabic answers ([[adr-030-clean-urdu-and-arabic]]).
+- The quotation check ([[guardrails]]) runs on every evidence answer, the stray-word check on all.
 - The writer was compared honestly on 2026-12-26: GLM 5.4 costs half of Kimi K3.1 Pro, is faster, and
   Kimi wrote its private notes into answers ([[adr-029-deepseek-backs-the-writer]]). A whole answer
   took 5.7 s and $0.005 on average. The 2026-12-12 comparison is invalid for GLM. Reports: `eval/reports/`.

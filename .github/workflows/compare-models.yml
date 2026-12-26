@@ -17,6 +17,8 @@ name: Compare models
 #   mode=compare  30 questions through the full agent on the live models
 #                 and again on the candidate models. Spends model credit
 #                 (about 60 answers).
+#   mode=compare-ur-ar  The same with about 20 Urdu and Arabic questions,
+#                 where the writers slip (adr-030). About 40 answers.
 #
 # Read-only against the database: nothing is persisted. It uses the live
 # ilmi-server task definition, so it sees the same secrets and network the
@@ -33,11 +35,11 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: list, search or compare
+        description: list, search, compare or compare-ur-ar
         required: true
         default: list
         type: choice
-        options: [list, search, compare]
+        options: [list, search, compare, compare-ur-ar]
       route:
         description: Candidate model id for the router (blank keeps the live model)
         required: false
@@ -108,7 +110,7 @@ jobs:
             MODE=$IN_MODE ROUTE=$IN_ROUTE QUICK=$IN_QUICK
             PLAN=$IN_PLAN REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION EFFORT=$IN_EFFORT TASK=""
           fi
-          case "$MODE" in list|search|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
+          case "$MODE" in list|search|compare|compare-ur-ar) ;; *) echo "bad mode $MODE"; exit 1;; esac
           case "$EFFORT" in ""|none|low) ;; *) echo "bad effort"; exit 1;; esac
           # Values go into GITHUB_ENV, so a newline would inject a variable.
           for v in "$ROUTE" "$QUICK" "$PLAN" "$REFLECTION" "$GENERATION"; do

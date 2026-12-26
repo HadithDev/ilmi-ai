@@ -267,25 +267,35 @@ export function createAgent(deps: AgentDeps): Agent {
 
   /**
    * Rewrite once on the writer's fallback model if the answer quotes anything
-   * the sources do not contain.
+   * the sources do not contain, or has a word in it from another language.
    *
-   * The failure this exists for is specific: smoothing a verified translation
-   * inside quotation marks, which reads as the hadith saying something it does
-   * not. The citation validator cannot see it — the [n] is real, the words are
-   * not. So quotations are checked against the source text, and an answer that
-   * fails is written again by the other model, told which quotes were wrong.
+   * The quote check exists for a specific failure: smoothing a verified
+   * translation inside quotation marks, which reads as the hadith saying
+   * something it does not. The citation validator cannot see it — the [n] is
+   * real, the words are not. The word check exists because 3 of GLM 5.4's 7
+   * Urdu and Arabic answers on 2026-12-26 had one stray token in them
+   * (`strayWords`, adr-030).
    *
-   * The rewrite replaces the answer only if it quotes better. It was once kept
-   * whatever it said, and a rewrite with nine bad quotes and the model's own
-   * notes in it replaced an answer with two (adr-029). If neither is clean the
-   * reader is told, because refusing would leave them with nothing.
+   * The rewrite replaces the answer only if it quotes better, or quotes as well
+   * with fewer stray words. It was once kept whatever it said, and a rewrite
+   * with nine bad quotes and the model's own notes in it replaced an answer
+   * with two (adr-029). If neither is clean the reader is told, because
+   * refusing would leave them with nothing.
    */
-  async function verifyQuotes(p: Plan, prose: string, trail: Trail): Promise<string> {
-    if (!p.sourceText) return prose;
-    const checking = trail.start("check", "Double-checking the quotes");
-    const quoted = quotations(prose).length;
-    const bad = unverifiedQuotes(prose, p.sourceText);
-    if (bad.length === 0) {
+  async function verifyAnswer(p: Plan, question: string, prose: string, trail: Trail): Promise<string> {
+    const faultsIn = (text: string): Faults => ({
+      quotes: p.sourceText ? unverifiedQuotes(text, p.sourceText) : [],
+      words: strayWords(text, question, p.sourceText),
+    });
+    const found = faultsIn(prose);
+    const clean = found.quotes.length + found.words.length === 0;
+    // Nothing was quoted from a source, so a step is only worth showing if
+    // there is something to fix.
+    if (!p.sourceText && clean) return prose;
+
+    const checking = trail.start("check", p.sourceText ? "Double-checking the quotes" : "Double-checking the wording");
+    if (clean) {
+      const quoted = quotations(prose).length;
       checking.done(
         quoted === 0
           ? "No quotes to check"
@@ -297,36 +307,34 @@ export function createAgent(deps: AgentDeps): Agent {
       return prose;
     }
 
-    console.warn(JSON.stringify({ level: "warn", message: "answer quoted text not in its sources; rewriting", quotes: bad.slice(0, 3) }));
+    console.warn(JSON.stringify({ level: "warn", message: "answer misquotes or has stray words; rewriting", quotes: found.quotes.slice(0, 3), words: found.words.slice(0, 5) }));
     const rewritten = await deps.llm
       .complete({
         ...p.llmRequest,
-        messages: [...p.llmRequest.messages, { role: "user", content: requoteMessage(bad) }],
+        messages: [...p.llmRequest.messages, { role: "user", content: repairMessage(found) }],
         useFallback: true,
         onModel: (m) => checking.model(m),
       })
       // A failed repair is no reason to lose the answer it was repairing.
       .catch(() => null);
-    const still = rewritten === null ? bad : unverifiedQuotes(rewritten, p.sourceText);
-    const better = rewritten !== null && still.length < bad.length;
+    const after = rewritten === null ? found : faultsIn(rewritten);
+    const better =
+      rewritten !== null &&
+      rewritten.trim() !== "" &&
+      (after.quotes.length < found.quotes.length ||
+        (after.quotes.length === found.quotes.length && after.words.length < found.words.length));
     const kept = better ? rewritten : prose;
-    if (still.length > 0) {
-      console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", kept: better ? "rewrite" : "original", quotes: still.slice(0, 3) }));
-      // Said to the reader, not only logged: this is the one outcome where they
-      // should trust the reference over the prose.
-      checking.done("A quote may not match exactly, so please read the hadith itself", [
-        ...(better ? still : bad).map((q) => `Not in the sources: “${q}”`),
-        ...markerNote(kept, p.allowedIds),
-      ]);
-    } else {
-      checking.done(
-        bad.length === 1
-          ? "Fixed a quote so it matches the hadith exactly"
-          : `Fixed ${bad.length} quotes so they match the hadith exactly`, [
-        ...bad.map((q) => `Not in the sources: “${q}”`),
-        ...markerNote(kept, p.allowedIds),
-      ]);
+    const left = better ? after : found;
+    if (left.quotes.length + left.words.length > 0) {
+      console.warn(JSON.stringify({ level: "warn", message: "answer still has faults after the rewrite", kept: better ? "rewrite" : "original", quotes: left.quotes.slice(0, 3), words: left.words.slice(0, 5) }));
     }
+    // Said to the reader, not only logged: a quote that may be wrong is the one
+    // outcome where they should trust the reference over the prose.
+    checking.done(checkedTitle(found, left), [
+      ...(left.quotes.length > 0 ? left : found).quotes.map((q) => `Not in the sources: “${q}”`),
+      ...(left.words.length > 0 ? left : found).words.map((w) => `Out of place: “${w}”`),
+      ...markerNote(kept, p.allowedIds),
+    ]);
     return kept;
   }
 
@@ -380,7 +388,7 @@ export function createAgent(deps: AgentDeps): Agent {
         throw error;
       }
       writing.step.done(wroteTitle(p));
-      const checked = await verifyQuotes(p, prose, trail);
+      const checked = await verifyAnswer(p, request.question, prose, trail);
       return respond(request, conversationId, p, checked, meter.total, trail);
     },
 
@@ -431,7 +439,7 @@ export function createAgent(deps: AgentDeps): Agent {
       // after the stream has drained: adapters report it on the last frame.
       // A failed quotation check replaces the streamed prose in `done`; every
       // client renders the final response over what was streamed.
-      const checking = verifyQuotes(p, prose, trail);
+      const checking = verifyAnswer(p, request.question, prose, trail);
       yield* live.until(checking);
       const checked = await checking;
       yield { type: "done", response: respond(request, conversationId, p, checked, meter.total, trail) };
@@ -516,14 +524,41 @@ function noEvidenceMessage(request: AskRequest): string {
   ].join("\n");
 }
 
-/** Sent with the same sources when a quotation did not match them. */
-function requoteMessage(bad: readonly string[]): string {
+/** What was wrong with a finished answer: misquotes, and words from another language. */
+interface Faults {
+  quotes: string[];
+  words: string[];
+}
+
+function checkedTitle(found: Faults, left: Faults): string {
+  if (left.quotes.length > 0) return "A quote may not match exactly, so please read the hadith itself";
+  if (left.words.length > 0) return "A word in this answer may be out of place";
+  if (found.quotes.length === 0) return "Fixed a word that was out of place";
+  return found.quotes.length === 1
+    ? "Fixed a quote so it matches the hadith exactly"
+    : `Fixed ${found.quotes.length} quotes so they match the hadith exactly`;
+}
+
+/** Sent after the original request when the answer to it had faults. */
+function repairMessage({ quotes, words }: Faults): string {
   return [
-    "An earlier draft put these words in quotation marks, and they are not in the SOURCES:",
-    ...bad.slice(0, 5).map((q) => `- ${q.slice(0, 200)}`),
-    "Write the answer again, following every rule above. Put words in quotation marks only",
-    "when they are copied exactly from one source. Otherwise say it in your own words with",
-    "no quotation marks. Write only the answer, with nothing about this correction.",
+    ...(quotes.length > 0
+      ? [
+          "An earlier draft put these words in quotation marks, and they are not in the SOURCES:",
+          ...quotes.slice(0, 5).map((q) => `- ${q.slice(0, 200)}`),
+          "Put words in quotation marks only when they are copied exactly from one source.",
+          "Otherwise say it in your own words with no quotation marks.",
+        ]
+      : []),
+    ...(words.length > 0
+      ? [
+          "An earlier draft had these stray words from another language in it:",
+          ...words.slice(0, 5).map((w) => `- ${w.slice(0, 60)}`),
+          "Write every word in the language of the answer.",
+        ]
+      : []),
+    "Write the answer again, following every rule above. Write only the answer, with nothing",
+    "about this correction.",
   ].join("\n");
 }
 
@@ -575,6 +610,43 @@ export function unverifiedQuotes(prose: string, normalisedSources: string): stri
     }
   }
   return bad;
+}
+
+/**
+ * Words in `prose` that belong to another language, such as "предостав" or
+ * "رperPage" in the middle of an Urdu sentence.
+ *
+ * A wrong token now and then, not a wrong meaning, but in an answer about
+ * hadith it costs the reader's trust in the rest. What counts:
+ *
+ * - in an answer written mostly in Arabic script: a word joining Arabic and
+ *   Latin letters, an accented Latin word, or a word in any third script;
+ * - in a sourced answer, also a lower-case Latin word in Arabic-script prose,
+ *   and a third script in any answer. An unsourced one may have good reason,
+ *   such as an English email somebody asked for in Urdu.
+ *
+ * Words from the question or the sources are never stray, nor are capitalised
+ * Latin names. Exported for tests.
+ */
+export function strayWords(prose: string, question: string, normalisedSources: string): string[] {
+  const letters = prose.match(/\p{L}/gu)?.length ?? 0;
+  const arabic = prose.match(/\p{Script=Arabic}/gu)?.length ?? 0;
+  const mostlyArabic = arabic > letters / 2;
+  const sourced = normalisedSources !== "";
+  if (!mostlyArabic && !sourced) return [];
+  const known = new Set(`${normaliseForQuote(question)} ${normalisedSources}`.split(" "));
+
+  // Split on everything but letters, marks and joiners, so "[1]" and
+  // punctuation never glue two words together.
+  const words = prose.match(/[\p{L}\p{M}\u200c\u200d]+/gu) ?? [];
+  const stray = words.filter((word) => {
+    if (known.has(normaliseForQuote(word))) return false;
+    if (/[^\p{Script=Arabic}\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(word)) return true;
+    if (!mostlyArabic || !/\p{Script=Latin}/u.test(word)) return false;
+    if (/\p{Script=Arabic}/u.test(word)) return true;
+    return /[^\x00-\x7f]/.test(word) || (sourced && /^[a-z]{2,}/.test(word));
+  });
+  return [...new Set(stray)];
 }
 
 /** Quoted passages long enough to be a quotation of a text rather than a phrase. */

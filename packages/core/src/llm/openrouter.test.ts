@@ -99,6 +99,8 @@ describe("models that cannot stop reasoning", () => {
     expect(bodies[0]!["model"]).toBe("z-ai/glm-5.4");
     expect(bodies[0]!["reasoning"]).toEqual({ effort: "low" });
     expect(bodies[0]!["max_tokens"]).toBe(3_500);
+    // Text people read is written below the models' default of 1.
+    expect(bodies[0]!["temperature"]).toBe(0.3);
   });
 
   it("learns it from the refusal, and stays on the same model", async () => {
