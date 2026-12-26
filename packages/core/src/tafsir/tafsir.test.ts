@@ -74,7 +74,7 @@ describe("zip reader", () => {
   });
   it("rejects a corrupted body instead of returning damaged bytes", () => {
     const z = zip({ "a.db": new TextEncoder().encode("x".repeat(1000)) });
-    z[40] ^= 0xff;
+    z[40] = z[40]! ^ 0xff;
     expect(() => readZip(z)).toThrow();
   });
   it("wants exactly one database in an export", () => {
