@@ -39,7 +39,7 @@ describe("model overrides", () => {
     const { fetchImpl, bodies } = fakeFetch((m) => (m === "vendor/typo" ? 400 : 200));
     const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl, models: { generation: "vendor/typo" } });
     expect(await llm.complete({ job: "generation", system: "s", messages: [] })).toBe("ok");
-    expect(bodies.map((b) => b["model"])).toEqual(["vendor/typo", "moonshotai/kimi-k3.1-pro"]);
+    expect(bodies.map((b) => b["model"])).toEqual(["vendor/typo", "deepseek/deepseek-v4-pro"]);
   });
 
   it("keeps structured output required on the fallback too", async () => {
@@ -62,21 +62,21 @@ describe("model overrides", () => {
     const { fetchImpl, bodies } = fakeFetch(() => 200);
     const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl, models: { generation: "vendor/open" } });
     await llm.complete({ job: "generation", system: "s", messages: [], useFallback: true });
-    expect(bodies[0]!["model"]).toBe("moonshotai/kimi-k3.1-pro");
+    expect(bodies[0]!["model"]).toBe("deepseek/deepseek-v4-pro");
   });
 
   it("goes back to the primary when the fallback asked for fails", async () => {
-    const { fetchImpl, bodies } = fakeFetch((m) => (m === "moonshotai/kimi-k3.1-pro" ? 503 : 200));
+    const { fetchImpl, bodies } = fakeFetch((m) => (m === "deepseek/deepseek-v4-pro" ? 503 : 200));
     const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl });
     await llm.complete({ job: "generation", system: "s", messages: [], useFallback: true });
-    expect(bodies.map((b) => b["model"])).toEqual(["moonshotai/kimi-k3.1-pro", "z-ai/glm-5.4"]);
+    expect(bodies.map((b) => b["model"])).toEqual(["deepseek/deepseek-v4-pro", "z-ai/glm-5.4"]);
   });
 
   it("backs an override that names the job's own fallback with the default", async () => {
-    const { fetchImpl, bodies } = fakeFetch((m) => (m === "moonshotai/kimi-k3.1-pro" ? 503 : 200));
-    const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl, models: { generation: "moonshotai/kimi-k3.1-pro" } });
+    const { fetchImpl, bodies } = fakeFetch((m) => (m === "deepseek/deepseek-v4-pro" ? 503 : 200));
+    const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl, models: { generation: "deepseek/deepseek-v4-pro" } });
     await llm.complete({ job: "generation", system: "s", messages: [] });
-    expect(bodies.map((b) => b["model"])).toEqual(["moonshotai/kimi-k3.1-pro", "z-ai/glm-5.4"]);
+    expect(bodies.map((b) => b["model"])).toEqual(["deepseek/deepseek-v4-pro", "z-ai/glm-5.4"]);
   });
 
   it("reports the model that served, not the one configured", async () => {
@@ -84,7 +84,7 @@ describe("model overrides", () => {
     const llm = createOpenRouterLlmClient({ apiKey: "k", fetchImpl });
     const served: string[] = [];
     await llm.complete({ job: "generation", system: "s", messages: [], onUsage: (_u, s) => served.push(s.model) });
-    expect(served).toEqual(["moonshotai/kimi-k3.1-pro"]);
+    expect(served).toEqual(["deepseek/deepseek-v4-pro"]);
   });
 });
 

@@ -113,8 +113,10 @@ Since 2026-12-26 ([[adr-027-open-models-only]]). None of this has been run:
   `z-ai/glm-5.3-flash` as the judge's are only asked for structured output via
   `require_parameters`. A router reply that does not parse fails toward `evidence`; a plan that does
   not parse leaves only the question to search with; a reading that does not parse makes the answer partial.
-- **Kimi K3.1 Pro on the quote-check rewrite.** It was compared once as a writer and rejected on
-  style (opens "Yes"/"No" more often). How well it repairs a quotation is unknown.
+- **DeepSeek V4 Pro on the quote-check rewrite** ([[adr-029-deepseek-backs-the-writer]]). Compared
+  once as a writer, bluntest of the three. How well it repairs a quotation is unknown.
+- **Nothing detects a model writing its own notes into an answer.** Kimi did, 3 times in 27, and was
+  removed for it. It was found by reading; a check for it is not built.
 - **`qwen/qwen3-reranker-8b`** replaced `cohere/rerank-5-fast` with no quality measurement, in any
   language; Urdu was unvalidated before and still is. `RERANK_MODEL` reverts it.
 - **Enrichment on `deepseek/deepseek-v4.1-flash`** has never been run against the enrichment schema.
@@ -154,7 +156,8 @@ differences between runs are noise (one run each).
 ### The writer's phrasing has never been measured
 The 2026-12-12 comparison credited GLM 5.4 with keeping a careful shape (8 scholar referrals in 18, one
 "Yes"/"No" opening). 19 of those 23 answers were written by Opus ([[adr-027-open-models-only]]), so the
-numbers say nothing about GLM. Valid from that run: Kimi K3.1 Pro 5 referrals and 5 "Yes"/"No"
+numbers say nothing about GLM. The 2026-12-26 re-run (`eval/reports/2026-12-26-writer-comparison.md`)
+measured GLM honestly on cost, speed and leaks, not on referrals. Valid from the first run: Kimi K3.1 Pro 5 referrals and 5 "Yes"/"No"
 openings, DeepSeek V4 Pro 1 and 4. Project rule 4 (religious context, never a ruling) is a product
 rule and nothing mechanical enforces it: the quote check and citation validator do not see phrasing.
 Fix: re-run the comparison, then a check or an eval on referral and openings; not built.

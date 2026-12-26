@@ -1,7 +1,7 @@
 ---
 title: "ADR-027: Open models only, with no Claude as default, fallback or baseline"
 updated: 2026-12-26
-status: accepted
+status: accepted · writer's fallback superseded by ADR-029
 ---
 
 # ADR-027 — Open models only

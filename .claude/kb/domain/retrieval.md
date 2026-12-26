@@ -31,7 +31,7 @@ route = evidence  search by meaning + by word + by reference, all at once
                   → reader (`reflection`: DeepSeek V4.1 Flash) checks the top 12 (20 detailed), accepts some
                   → short of an answer? its new searches + hadith beside the accepted ones, same again
                   → write (`generation`: GLM 5.4) from the accepted ones only
-                  → quote check (rewrite: Kimi K3.1 Pro) → validate citations
+                  → quote check (rewrite: DeepSeek V4 Pro) → validate citations
                   nothing accepted → no citations, short no-evidence reply
 ```
 
@@ -54,6 +54,8 @@ route = evidence  search by meaning + by word + by reference, all at once
 - **Only accepted hadith are used.** With two or more that answer directly, a concise answer uses
   those alone; otherwise related ones fill in. If the reader's reply cannot be read, the closest are
   used and the answer is called partial, never sufficient.
+- **A second look never takes away.** Its "none" is about the new hadith; what was already accepted
+  stays, as a partial answer.
 - **A second look is aimed.** The reader says what is missing and what to search for. A search already
   tried is not repeated, and a hadith already read is not read again.
 - **`max_tokens` is per depth.** It was a flat 16,000, and OpenRouter reserves credit for the whole
@@ -114,7 +116,7 @@ every deploy; it wins over the defaults, and today equals them. The table is a c
 | `quick` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
 | `plan` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | `MODEL_PLAN` | Writes the first searches: phrasings and exact words. Structured output |
 | `reflection` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | `MODEL_REFLECTION` | Reads each hadith found, says which answer, and what to search next. Structured output |
-| `generation` | `z-ai/glm-5.4` | `moonshotai/kimi-k3.1-pro` | `MODEL_GENERATION` | The answer writer, evidence and general; the fallback also does the quote-check rewrite |
+| `generation` | `z-ai/glm-5.4` | `deepseek/deepseek-v4-pro` | `MODEL_GENERATION` | The answer writer, evidence and general; the fallback also does the quote-check rewrite |
 | `enrichment` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | none | The `apps/enrich` worker. On hold; untested on the schema ([[enrichment]]) |
 | `query_transform` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | none | Not built |
 
@@ -131,11 +133,11 @@ Embeddings are `baai/bge-m3`; the reranker is above.
   Asking GLM for none is refused outright, which put Opus behind every concise answer until
   2026-12-26. `provider: {require_parameters: true}` is sent with a schema.
 - The quotation check ([[guardrails]]) runs on every evidence answer.
-- The one comparison (30 questions, read by hand) is **invalid for GLM 5.4**: Opus wrote 19 of its 23
-  answers ([[adr-027-open-models-only]]). The fallbacks and the new reranker are unmeasured
-  ([[known-issues]]). Report: `eval/reports/2026-12-12-model-comparison.md`.
-- A comparison of newer models (Kimi K3.2 Flash, DeepSeek V4.1 Flash 1214, Mistral 5 Flash) against
-  the live setup is **planned**, not run ([[adr-027-open-models-only]]).
+- The writer was compared honestly on 2026-12-26: GLM 5.4 costs half of Kimi K3.1 Pro, is faster, and
+  Kimi wrote its private notes into answers ([[adr-029-deepseek-backs-the-writer]]). A whole answer
+  took 5.7 s and $0.005 on average. The 2026-12-12 comparison is invalid for GLM. Reports: `eval/reports/`.
+- DeepSeek V4.1 Flash 1214 was tried for planning and reading, no better. Kimi K3.2 Flash and Mistral 5
+  Flash are untried.
 - **Comparing models** is a manual workflow, `.github/workflows/compare-models.yml` running
   `apps/server/src/ops/compare-models.ts`, started by `workflow_dispatch` or by a merge to `main`
   that changes `.github/compare-request.json`. How to run it: [[runbooks]].

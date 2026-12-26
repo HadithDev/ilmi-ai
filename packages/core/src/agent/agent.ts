@@ -269,14 +269,16 @@ export function createAgent(deps: AgentDeps): Agent {
    * Rewrite once on the writer's fallback model if the answer quotes anything
    * the sources do not contain.
    *
-   * The writer is an open model by default (adr-018), and the failure that
-   * makes that risky is specific: smoothing a verified translation inside
-   * quotation marks, which reads as the hadith saying something it does not.
-   * The citation validator cannot see it — the [n] is real, the words are
-   * not. So quotations are checked against the source text and an answer
-   * that fails is written again by the model that has been holding this rule.
-   * If the rewrite also fails, it is kept and logged: it is still grounded
-   * apart from the wording, and refusing would leave the reader with nothing.
+   * The failure this exists for is specific: smoothing a verified translation
+   * inside quotation marks, which reads as the hadith saying something it does
+   * not. The citation validator cannot see it — the [n] is real, the words are
+   * not. So quotations are checked against the source text, and an answer that
+   * fails is written again by the other model, told which quotes were wrong.
+   *
+   * The rewrite replaces the answer only if it quotes better. It was once kept
+   * whatever it said, and a rewrite with nine bad quotes and the model's own
+   * notes in it replaced an answer with two (adr-029). If neither is clean the
+   * reader is told, because refusing would leave them with nothing.
    */
   async function verifyQuotes(p: Plan, prose: string, trail: Trail): Promise<string> {
     if (!p.sourceText) return prose;
@@ -296,19 +298,25 @@ export function createAgent(deps: AgentDeps): Agent {
     }
 
     console.warn(JSON.stringify({ level: "warn", message: "answer quoted text not in its sources; rewriting", quotes: bad.slice(0, 3) }));
-    const rewritten = await deps.llm.complete({
-      ...p.llmRequest,
-      useFallback: true,
-      onModel: (m) => checking.model(m),
-    });
-    const still = unverifiedQuotes(rewritten, p.sourceText);
+    const rewritten = await deps.llm
+      .complete({
+        ...p.llmRequest,
+        messages: [...p.llmRequest.messages, { role: "user", content: requoteMessage(bad) }],
+        useFallback: true,
+        onModel: (m) => checking.model(m),
+      })
+      // A failed repair is no reason to lose the answer it was repairing.
+      .catch(() => null);
+    const still = rewritten === null ? bad : unverifiedQuotes(rewritten, p.sourceText);
+    const better = rewritten !== null && still.length < bad.length;
+    const kept = better ? rewritten : prose;
     if (still.length > 0) {
-      console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", quotes: still.slice(0, 3) }));
+      console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", kept: better ? "rewrite" : "original", quotes: still.slice(0, 3) }));
       // Said to the reader, not only logged: this is the one outcome where they
       // should trust the reference over the prose.
       checking.done("A quote may not match exactly, so please read the hadith itself", [
-        ...bad.map((q) => `Not in the sources: “${q}”`),
-        ...markerNote(rewritten, p.allowedIds),
+        ...(better ? still : bad).map((q) => `Not in the sources: “${q}”`),
+        ...markerNote(kept, p.allowedIds),
       ]);
     } else {
       checking.done(
@@ -316,10 +324,10 @@ export function createAgent(deps: AgentDeps): Agent {
           ? "Fixed a quote so it matches the hadith exactly"
           : `Fixed ${bad.length} quotes so they match the hadith exactly`, [
         ...bad.map((q) => `Not in the sources: “${q}”`),
-        ...markerNote(rewritten, p.allowedIds),
+        ...markerNote(kept, p.allowedIds),
       ]);
     }
-    return rewritten;
+    return kept;
   }
 
   /** Open the writing step and return the request with the model reported to it. */
@@ -508,6 +516,17 @@ function noEvidenceMessage(request: AskRequest): string {
   ].join("\n");
 }
 
+/** Sent with the same sources when a quotation did not match them. */
+function requoteMessage(bad: readonly string[]): string {
+  return [
+    "An earlier draft put these words in quotation marks, and they are not in the SOURCES:",
+    ...bad.slice(0, 5).map((q) => `- ${q.slice(0, 200)}`),
+    "Write the answer again, following every rule above. Put words in quotation marks only",
+    "when they are copied exactly from one source. Otherwise say it in your own words with",
+    "no quotation marks. Write only the answer, with nothing about this correction.",
+  ].join("\n");
+}
+
 function historyBlock(history: readonly Turn[]): string {
   const recent = history.slice(-WRITER_HISTORY_TURNS);
   if (recent.length === 0) return "";
@@ -539,7 +558,7 @@ const MIN_QUOTE_WORDS = 4;
 /**
  * Quoted passages in `prose` that do not appear in the sources.
  *
- * Reads “…”, «…» and "…". A quotation with an ellipsis is checked piece by
+ * Reads “…”, ”…“, «…» and "…". A quotation with an ellipsis is checked piece by
  * piece, since eliding is legitimate and paraphrasing is not. Exported for
  * tests.
  */
@@ -560,8 +579,12 @@ export function unverifiedQuotes(prose: string, normalisedSources: string): stri
 
 /** Quoted passages long enough to be a quotation of a text rather than a phrase. */
 export function quotations(prose: string): string[] {
-  return [...prose.matchAll(/“([^”]+)”|«([^»]+)»|"([^"\n]+)"/g)]
-    .map((m) => m[1] ?? m[2] ?? m[3] ?? "")
+  // Urdu opens with ” and closes with “. Read as “…”, that captured the prose
+  // BETWEEN two quotations and sent sound Urdu answers to be rewritten. So a
+  // curly mark opens or closes by its turn, starting again at each paragraph.
+  const curly = prose.split(/\n\s*\n/).flatMap((para) => [...para.matchAll(/[“”]([^“”]+)[“”]/g)].map((m) => m[1]!));
+  const others = [...prose.matchAll(/«([^»]+)»|"([^"\n]+)"/g)].map((m) => m[1] ?? m[2] ?? "");
+  return [...curly, ...others]
     .filter((q) => q.split(/\.\.\.|…/).some((piece) => normaliseForQuote(piece).split(" ").filter(Boolean).length >= MIN_QUOTE_WORDS));
 }
 
