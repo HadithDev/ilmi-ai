@@ -20,9 +20,9 @@ const EnvSchema = z.object({
   QDRANT_URL: z.string().url(),
   QDRANT_API_KEY: z.string().min(1).optional(),
 
-  LLM_PROVIDER: z.enum(["openrouter", "anthropic"]).default("openrouter"),
+  /** `openrouter` only since Claude was removed (adr-027). */
+  LLM_PROVIDER: z.literal("openrouter").default("openrouter"),
   OPENROUTER_API_KEY: z.string().min(1).optional(),
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
   /** Embedding model. Must match the store's declared vector width. */
   EMBEDDING_MODEL: z.string().min(1).default("baai/bge-m3"),
@@ -78,18 +78,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
   // Checked at boot rather than at the first model call, which would be after
   // the graph query and some minutes of apparent progress.
-  if (env.LLM_PROVIDER === "openrouter" && !env.OPENROUTER_API_KEY) {
-    throw new ConfigError("LLM_PROVIDER=openrouter requires OPENROUTER_API_KEY");
-  }
-  if (env.LLM_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY) {
-    throw new ConfigError("LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY");
-  }
-
-  // Embeddings always go through OpenRouter today — it is the only adapter.
+  // Model calls and embeddings both go through OpenRouter.
   if (!env.OPENROUTER_API_KEY) {
-    throw new ConfigError(
-      "OPENROUTER_API_KEY is required for embeddings regardless of LLM_PROVIDER",
-    );
+    throw new ConfigError("OPENROUTER_API_KEY is required for model calls and embeddings");
   }
 
   return env;

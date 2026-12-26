@@ -55,9 +55,7 @@ export function createContainer(env: Env, options: ContainerOptions = {}): Conta
   // passing unit test does not catch, because the adapter worked fine in
   // isolation and simply had no caller.
   const baseLlm = createModelClient({
-    provider: env.LLM_PROVIDER,
     openrouterApiKey: env.OPENROUTER_API_KEY,
-    ...(env.ANTHROPIC_API_KEY ? { anthropicApiKey: env.ANTHROPIC_API_KEY } : {}),
     appName: "Ilmi AI",
     models: modelOverrides(env),
   });

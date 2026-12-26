@@ -6,7 +6,7 @@
  * CC BY-SA, and the Hugging Face sets are published datasets. Reddit is
  * deliberately absent — its free API tier is non-commercial only. Ilmi's own
  * conversations are absent too: too few people use it yet to say anything.
- * See adr-021.
+ * See adr-023.
  */
 
 import { decodeEntities, type CollectedQuestion } from "./text.ts";

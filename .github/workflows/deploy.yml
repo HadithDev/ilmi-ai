@@ -158,7 +158,7 @@ jobs:
             # Which model answers each step is chosen in infra/ecs/models.json,
             # reviewed like code, rather than edited in the console (adr-019).
             # A non-empty id sets MODEL_<JOB>; an empty one removes it, which
-            # puts that step back on its Claude default. Removing rather than
+            # puts that step back on its default in JOB_CONFIG (open models only, adr-027). Removing rather than
             # blanking matters: the server rejects an empty MODEL_* at boot.
             if [ "$family" = "ilmi-server" ]; then
               jq --slurpfile m infra/ecs/models.json '

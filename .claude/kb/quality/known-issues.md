@@ -98,12 +98,30 @@ and gap-driven extra rounds ([[retrieval]]), unmeasured. A narration reachable o
 verse reference, a scholar-signed juristic relation — is missed, and `RetrievalResult.steps` is
 always empty. `KIND_WEIGHTS` is an informed guess that the gold set should settle. A cross-encoder
 reranker over the top 20 is probably the largest precision win still available.
+(The server template now configures one, [[retrieval]]; its quality is the entry "Open fallbacks and
+the new reranker are unmeasured".)
 
 ### Verses and tafsir are retrievable in the contract but not in practice
 `Citation` carries them; the retriever searches only `:Hadith` vectors. A question whose answer is
 a verse finds nothing — which is the qawwam case.
 
 ## Medium
+
+### Open fallbacks and the new reranker are unmeasured
+Since 2026-12-26 ([[adr-027-open-models-only]]). None of this has been run:
+
+- **Fallbacks under strict JSON.** `deepseek/deepseek-v4.1-flash` as the router's fallback and
+  `z-ai/glm-5.3-flash` as the judge's are only asked for structured output via
+  `require_parameters`. A router reply that does not parse fails toward `evidence`.
+- **Kimi K3.1 Pro on the quote-check rewrite.** It was compared once as a writer and rejected on
+  style (opens "Yes"/"No" more often). How well it repairs a quotation is unknown.
+- **`qwen/qwen3-reranker-8b`** replaced `cohere/rerank-5-fast` with no quality measurement, in any
+  language; Urdu was unvalidated before and still is. `RERANK_MODEL` reverts it.
+- **Enrichment on `deepseek/deepseek-v4.1-flash`** has never been run against the enrichment schema.
+  Enrichment is on hold.
+
+Fix: a gold set (B1), and until then a comparison run that forces each fallback, and a small
+enrichment batch before any large one.
 
 ### The question bank's cluster threshold is unmeasured
 `HARVEST_THRESHOLD` is 0.85 for bge-m3 by judgement, not measurement ([[question-bank]]); 0.80 was
@@ -113,7 +131,7 @@ understates them. Nothing fails either way. Fix: read the borderline joins each 
 50 pairs, and set it from that.
 
 ### The router is unmeasured
-Every message is classified by a Haiku router before anything is searched ([[adr-017-route-before-retrieving]]):
+Every message is classified by a router model before anything is searched ([[adr-017-route-before-retrieving]]):
 `chat`, `general` or `evidence`. There is no labelled routing set — the gold set has no route
 column — so the misroute rate is unknown. It fails toward `evidence` on an error or an unparseable
 reply, which does not help with a confident wrong answer. The costly mistake is a religious
@@ -133,15 +151,13 @@ provider-to-provider variance for one model id; whether prompt caching applies; 
 quotation check ([[guardrails]]) rejects a legitimate quote in Urdu or Arabic text; whether the
 differences between runs are noise (one run each).
 
-### Open writer phrases rulings more readily than Opus
-Measured 2026-12-12 on the 18 evidence answers of the 30-question comparison, crude string counts:
-scholar referral Claude (Opus) 11, GLM 5.4 8, Kimi K3.1 Pro 5, DeepSeek V4 Pro 1; answers opening
-"Yes" or "No" Claude 1, GLM 1, DeepSeek 4, Kimi 5. The live writer is GLM, the nearest to Claude,
-and still refers to a scholar in fewer answers. Project rule 4 (religious context, never a ruling)
-is a product rule, and nothing mechanical enforces it: the quote check and citation validator do not
-see phrasing. Reading, not counting, found GLM kept scope limits and the grade caveat in English,
-Urdu and Arabic. Fix would be a check or an eval on referral and Yes/No openings; not built. Revisit
-trigger in [[adr-019-glm-writer-and-models-in-repo]].
+### The writer's phrasing has never been measured
+The 2026-12-12 comparison credited GLM 5.4 with keeping a careful shape (8 scholar referrals in 18, one
+"Yes"/"No" opening). 19 of those 23 answers were written by Opus ([[adr-027-open-models-only]]), so the
+numbers say nothing about GLM. Valid from that run: Kimi K3.1 Pro 5 referrals and 5 "Yes"/"No"
+openings, DeepSeek V4 Pro 1 and 4. Project rule 4 (religious context, never a ruling) is a product
+rule and nothing mechanical enforces it: the quote check and citation validator do not see phrasing.
+Fix: re-run the comparison, then a check or an eval on referral and openings; not built.
 
 ### Run-to-run variance in whether evidence is found
 In the three comparison runs the deciders (route, quick, reflection) were the same open models and
@@ -164,7 +180,7 @@ is the right call for rows written before the columns existed, and for a provide
 reports no usage ([[adr-014-token-allowance]]). The consequence is that if OpenRouter stopped
 returning `usage`, or `stream_options.include_usage` were dropped from the request, every answer
 would cost zero and every user would have an unlimited day. Nothing fails, nothing logs, and the
-first signal is the bill. Measured 2026-12-12: both adapters report usage today. An alert on "a day
+first signal is the bill. Measured 2026-12-12: usage was reported (only the OpenRouter adapter remains, [[adr-027-open-models-only]]). An alert on "a day
 with answers and no recorded tokens" would catch it; not built.
 
 ### A rolling deploy serves half the asset requests from the old task
@@ -226,7 +242,8 @@ Anthropic client eagerly — true when written, false once the provider port lan
 definitions declared it, neither secret held it, and `ilmi-server` and `ilmi-ingest` were refused
 placement over a key no code path would have read. `ingest` has no model call of any kind.
 **A comment justifying a requirement is not a test of it**; `apps/server/src/config/env.test.ts`
-now asserts the server boots with no Anthropic key at all.
+asserted the server boots with no Anthropic key at all. The key and provider were removed on
+2026-12-26 ([[adr-027-open-models-only]]).
 
 ### No way to reach the container instance
 There is no SSH key for `hadith-ecs-node` usable from here and SSM Session Manager was never set

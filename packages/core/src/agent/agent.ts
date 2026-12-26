@@ -3,7 +3,7 @@
  *
  * Route, then do only the work the message needs:
  *
- *   router (Haiku) ──┬─ chat     → short reply, no search
+ *   router ─────────┬─ chat     → short reply, no search
  *                    ├─ general  → unsourced answer, labelled
  *                    └─ evidence → search 1–3 phrasings at once
  *                                  → (detailed) look again + traverse
@@ -75,8 +75,9 @@ export class UngroundedAnswerError extends IlmiError {
  * `evidence` is how many narrations reach the writer: ten in three languages
  * is already several thousand tokens, and padding with weak matches dilutes
  * the strong ones. `maxTokens` replaced a flat 16,000 — see
- * `JOB_CONFIG.generation` for the 402 that forced it. Concise runs without
- * reasoning: over five narrations it adds little and is most of the wait.
+ * `JOB_CONFIG.generation` for the 402 that forced it. Concise asks for
+ * no reasoning: over five narrations it adds little and is most of the wait.
+ * GLM 5.4 cannot stop, so it gets low effort (`REASONING_MANDATORY`).
  */
 export const DEPTH_BUDGET: Record<AnswerDepth, { evidence: number; maxTokens: number; effort: Effort | null }> = {
   concise: { evidence: 5, maxTokens: 1_500, effort: null },
@@ -364,8 +365,8 @@ export function createAgent(deps: AgentDeps): Agent {
   }
 
   /**
-   * Rewrite once on the Claude default if the answer quotes anything the
-   * sources do not contain.
+   * Rewrite once on the writer's fallback model if the answer quotes anything
+   * the sources do not contain.
    *
    * The writer is an open model by default (adr-018), and the failure that
    * makes that risky is specific: smoothing a verified translation inside
@@ -396,7 +397,7 @@ export function createAgent(deps: AgentDeps): Agent {
     console.warn(JSON.stringify({ level: "warn", message: "answer quoted text not in its sources; rewriting", quotes: bad.slice(0, 3) }));
     const rewritten = await deps.llm.complete({
       ...p.llmRequest,
-      preferDefault: true,
+      useFallback: true,
       onModel: (m) => checking.model(m),
     });
     const still = unverifiedQuotes(rewritten, p.sourceText);

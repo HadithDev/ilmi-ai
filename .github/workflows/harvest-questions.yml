@@ -3,7 +3,7 @@ name: Harvest questions
 # Runs `apps/server/src/ops/harvest-questions.ts` as a one-off ECS task on the
 # deployed ilmi-server image: collects what Muslims ask on Islam Stack Exchange
 # and the configured Hugging Face datasets, clusters it, writes the question
-# bank tables, and prints the top of the ranking here. See adr-021.
+# bank tables, and prints the top of the ranking here. See adr-023.
 #
 # Writes only asked_questions, asked_question_clusters and question_harvests.
 # Spends embedding credit: under a cent a run.

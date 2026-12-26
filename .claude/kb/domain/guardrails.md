@@ -1,6 +1,6 @@
 ---
 title: Guardrails — grounding, attribution, and the no-fatwa boundary
-updated: 2026-12-13
+updated: 2026-12-26
 ---
 
 # Guardrails
@@ -43,15 +43,17 @@ retrieved; the reference list is built from validated citations.
 
 Rule 2 says a quotation is verbatim. The citation validator only checks that a `[n]` names a
 retrieved id; it cannot see words put inside quotation marks that the source never says. Open models
-paraphrase inside quotation marks more than Claude does ([[adr-018-open-models-per-job]]), and
-since 2026-12-13 the writer is an open model ([[adr-019-glm-writer-and-models-in-repo]]), so this
+were expected to paraphrase inside quotation marks more than Claude did
+([[adr-018-open-models-per-job]]), and the writer is an open model
+([[adr-019-glm-writer-and-models-in-repo]]), so this
 is checked mechanically, on **evidence answers only**:
 
 - Every quoted passage of **4 or more words** (`"..."` curly, `«...»`, straight) is compared against
   the retrieved source texts after normalisation (diacritics, tatweel and punctuation stripped).
   A quote with an elision (`...`) is checked piece by piece.
-- If any quote is not in the sources, the answer is **rewritten once on the Claude default**
-  (`preferDefault`). If the rewrite still fails the check, it is **kept and logged**, not dropped:
+- If any quote is not in the sources, the answer is **rewritten once on the writer's fallback**
+  (`useFallback`: Kimi K3.1 Pro, [[adr-027-open-models-only]]), not on the model that wrote the
+  quote. If that call itself errors, there is no third model and the answer fails. If the rewrite still fails the check, it is **kept and logged**, not dropped:
   the answer still carries validated citations, and a refusal here would punish a good answer for
   one loose quote. That is a choice, and it means the check is not a hard gate.
 - In streaming, the prose has already gone out; the corrected answer replaces it in the `done` event.

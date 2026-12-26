@@ -1,6 +1,6 @@
 ---
 title: Enrichment and embeddings
-updated: 2026-11-15
+updated: 2026-12-26
 ---
 
 # Enrichment and embeddings
@@ -105,7 +105,7 @@ the cross-lingual property working: one shared space, not three.
 | Job | Model | Why |
 |---|---|---|
 | Embeddings | `baai/bge-m3` via OpenRouter — **verified live**, $0.01/M tokens | 1024-dim (confirmed against the declared constant by a real call, not the docs), 8192-token, 100+ languages with focused tuning on 30 including Urdu. **One shared space for ar + ur + en**, so an Urdu question matches an Arabic matn. Open-weight, so self-hosting later keeps every stored vector valid |
-| Enrichment | `claude-haiku-4.5:batch`, or `qwen3-235b` if it holds the schema | Fixed schema, no reasoning, no latency requirement — the cheapest model that reliably holds the schema wins. Batch halves the price |
+| Enrichment | `deepseek/deepseek-v4.1-flash`, fallback `z-ai/glm-5.3-flash` ([[adr-027-open-models-only]]) | Fixed schema, no reasoning, no latency requirement — the cheapest model that reliably holds the schema wins. ⚠️ **Neither has been run against the enrichment schema**; enrichment is on hold on the owner's instruction. Test on a small batch before any large run |
 
 **Never mix vectors from different models in one index.** Cosine distance between them is
 meaningless. Upstream already holds 768-dim verse embeddings from an unknown model; they are
