@@ -1,7 +1,8 @@
 {
-  "mode": "compare",
-  "route": "z-ai/glm-5.3-flash",
-  "quick": "z-ai/glm-5.3-flash",
-  "reflection": "deepseek/deepseek-v4.1-flash",
-  "generation": "moonshotai/kimi-k3.1-pro"
+  "mode": "search",
+  "route": "",
+  "quick": "",
+  "plan": "deepseek/deepseek-v4.1-flash-1214",
+  "reflection": "deepseek/deepseek-v4.1-flash-1214",
+  "generation": ""
 }
