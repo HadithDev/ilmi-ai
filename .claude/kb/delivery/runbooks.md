@@ -139,13 +139,14 @@ log. Read-only against the database; nothing is persisted. `compare` spends mode
 ```
 gh workflow run compare-models.yml -f mode=list
 gh workflow run compare-models.yml -f mode=compare \
-  -f generation=<id> -f route=<id> -f quick=<id> -f reflection=<id>
+  -f generation=<id> -f route=<id> -f quick=<id> -f plan=<id> -f reflection=<id>
+gh workflow run compare-models.yml -f mode=search
 ```
 
 Or Actions, "Compare models", Run workflow. Blank candidate inputs keep the live model for that job.
 
 Without a person at the Actions tab, change `.github/compare-request.json` (same fields: `mode`,
-`route`, `quick`, `reflection`, `generation`) and merge it to `main`: a push touching that file
+`route`, `quick`, `plan`, `reflection`, `generation`) and merge it to `main`: a push touching that file
 starts the workflow. This path exists because an automation token cannot call
 `workflow_dispatch` (403 "Resource not accessible by integration"). Model ids are checked against
 `^[A-Za-z0-9._:/-]*$` before use.
@@ -160,6 +161,7 @@ re-print shows the log but not the exit code.
 | `mode` | Prints | Cost |
 |---|---|---|
 | `list` | OpenRouter's catalogue for open-weight families only (DeepSeek, Kimi, GLM, Qwen, MiniMax, Mistral, Xiaomi, StepFun, Nemotron, Gemma, gpt-oss): exact ids, prices, structured-output support. Use it to pick ids and to check the unverified price claims | free |
+| `search` | 41 questions through the old search and the new one ([[adr-028-plan-search-read]]), scored on whether a well-known narration was found, matched by words in its text rather than by number, plus two questions the library does not cover. Each case prints what was planned, found and accepted. Candidate `plan` and `reflection` models are tried as a third run when given | under a dollar, estimated |
 | `compare` | 30 questions (6 chat, 6 general, 18 evidence including Urdu and Arabic, 4 detailed) through the full agent on the live models (the task's `MODEL_*`, else the defaults) and again with the candidates layered on top ([[adr-027-open-models-only]]). Each answer, then a summary: cost per answer (priced per model from the catalogue), latency, routing accuracy against the expected route, answers with unverified quotes, errors, cost by job | about 60 answers |
 
 How to read it: routing accuracy and quote failures decide whether a candidate is safe; cost and

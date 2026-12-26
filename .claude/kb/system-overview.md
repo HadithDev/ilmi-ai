@@ -47,7 +47,7 @@ PublicationOutbox ──► relay ──► SQS ──► apps/ingest ──► 
                                                ▼
                                      embed once per text ──► Qdrant (4 collections, one per kind)
 
-apps/server ──► router ──► retrieval (Qdrant → gate → Postgres hydrate → rerank) ──► writer ──► answer
+apps/server ──► router + search plan ──► search (Qdrant + Postgres words → gate → rerank) ──► read each ──► writer ──► answer
      ▲                                                                                    │
   web · telegram · muslimtube channels  ◄─────────────────────────────────────────────────┘
 

@@ -1,7 +1,7 @@
 ---
 title: "ADR-017: Route a message before retrieving for it"
-updated: 2026-12-12
-status: accepted
+updated: 2026-12-26
+status: accepted · search half superseded by ADR-028
 ---
 
 # ADR-017 — Route before retrieving

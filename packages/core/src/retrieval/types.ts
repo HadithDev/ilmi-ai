@@ -49,7 +49,7 @@ export interface RetrievedHadith {
 }
 
 export type RetrievalPath =
-  | { kind: "search"; matched: "matn" | "question" | "scenario" | "summary" }
+  | { kind: "search"; matched: "matn" | "question" | "scenario" | "summary" | "words" | "reference" }
   | { kind: "traversal"; from: HadithId; edge: string; status: "verified" | "derived" };
 
 export interface RetrievalQuery {

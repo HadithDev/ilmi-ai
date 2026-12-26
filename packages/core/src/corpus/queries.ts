@@ -257,67 +257,108 @@ export async function hydrate(
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Traversal — one hop, which is all retrieval needs
+ * Finding narrations without a vector (adr-028)
+ *
+ * Everything here reads the corpus itself, so it reaches narrations that have
+ * not been enriched. Vector search cannot: on 2026-12-12 that was 11,207 of
+ * 33,334, nearly all of Abu Dawood and Tirmidhi among them.
+ *
+ * All of it applies the same gate as a vector hit (`citable`), in SQL.
  * ────────────────────────────────────────────────────────────────────────── */
 
-/**
- * Other narrations in the same kitab.
- *
- * The strongest topical signal the corpus has, and it is not ours: a compiler
- * who grouped these together was making a judgement about what belongs with
- * what, and that judgement is twelve centuries older than any embedding.
- * Vector search cannot reach it, because two narrations in one kitab need
- * share no vocabulary at all.
- *
- * `exclude` keeps the seeds out of their own expansion.
- */
-export async function kitabSiblings(
-  db: Database,
-  chapterKeys: readonly string[],
-  options: { exclude: readonly string[]; limit: number },
-): Promise<string[]> {
-  const keys = chapterKeys.filter(Boolean);
-  if (keys.length === 0) return [];
+/** May be cited: graded acceptably, ours, and transmitted. See `gateMatch`. */
+function citable(grades: readonly string[]): SQL {
+  return sql`h.grade IN (${inList(grades)}) AND h.tier = 'sovereign' AND h.rung = 'transmitted'`;
+}
 
+/** Text search configuration per language; must match `ilmi_tsv` in 0011. */
+const WORD_CONFIG: Record<"ar" | "en" | "ur", string> = { en: "english", ar: "arabic", ur: "simple" };
+
+/**
+ * Narrations whose text contains these words, best first.
+ *
+ * Every word must appear, in any form the stemmer knows ("neighbour" finds
+ * "neighbors"). `ilmi_tsv(matn, language)` must stay written exactly as the
+ * index in migration 0011 has it, or Postgres reads the whole table instead.
+ */
+export async function searchWords(
+  db: Database,
+  words: string,
+  language: "ar" | "en" | "ur",
+  options: { grades: readonly string[]; limit: number },
+): Promise<string[]> {
+  const config = sql.raw(`'pg_catalog.${WORD_CONFIG[language]}'::regconfig`);
+  const whole = sql`websearch_to_tsquery(${config}, ilmi_fold(${words}, ${language}))`;
+  // English words match by their beginning: the stemmer keeps "inherit" and
+  // "inheritors" apart, and the hadith on neighbours says "inheritors". Four
+  // letters or more, because a shorter beginning matches unrelated words.
+  const query =
+    language === "en"
+      ? sql`regexp_replace((${whole})::text, '''([^'' ]{4,})''', '''\\1'':*', 'g')::tsquery`
+      : whole;
   const rows = await db.execute<{ hadith_id: string }>(sql`
     SELECT h.hadith_id
-      FROM hadiths h
-     WHERE h.chapter_key IN (${inList(keys)})
-       ${excludeClause('h.hadith_id', options.exclude)}
-       -- Only narrations retrieval could actually cite. An unenriched one has
-       -- no vectors, but traversal reaches it WITHOUT a vector — so this is
-       -- the only place that check can happen.
-       AND h.enrichment_version IS NOT NULL
-     ORDER BY h.hadith_id
+      FROM hadith_translations t
+      JOIN hadiths h ON h.hadith_id = t.hadith_id
+     WHERE t.language = ${language}
+       AND ilmi_tsv(t.matn, t.language) @@ ${query}
+       AND ${citable(options.grades)}
+     -- 1: damp by length, so a long narration that mentions the words in
+     -- passing does not outrank a short one that is about them.
+     ORDER BY ts_rank_cd(ilmi_tsv(t.matn, t.language), ${query}, 1) DESC, h.hadith_id
      LIMIT ${options.limit}
   `);
   return rowsOf(rows).map((r) => r.hadith_id);
 }
 
+/** Narrations named by collection and number, such as Bukhari 6014. */
+export async function findByReference(
+  db: Database,
+  references: readonly { collection: string; number: string }[],
+  options: { grades: readonly string[] },
+): Promise<string[]> {
+  if (references.length === 0) return [];
+  const wanted = sql.join(
+    references.map(
+      (r) => sql`(lower(h.collection) LIKE ${`%${r.collection}%`} AND h.reference LIKE ${`% ${r.number}`})`,
+    ),
+    sql` OR `,
+  );
+  const rows = await db.execute<{ hadith_id: string }>(sql`
+    SELECT h.hadith_id FROM hadiths h
+     WHERE (${wanted}) AND ${citable(options.grades)}
+     ORDER BY h.reference LIMIT 10
+  `);
+  return rowsOf(rows).map((r) => r.hadith_id);
+}
+
 /**
- * Narrations sharing a narrator with these.
+ * Narrations the compiler placed right beside these ones.
  *
- * One hop. Deep chain analysis — whether two isnads meet, whether a chain is
- * sound end to end — is many hops and genuinely wants a graph; that is a
- * research feature rather than a retrieval one, and a recursive CTE can reach
- * it when it is wanted.
+ * Collections are arranged by subject down to a few narrations, so the ones
+ * either side of a good match are often about the same thing, in words no
+ * search would guess. Closest first.
+ *
+ * Replaces two hops that picked arbitrarily: any narration of the same kitab
+ * and any by the same narrator, both ORDER BY id. A kitab can hold hundreds.
  */
-export async function sharedNarrator(
+export async function narrationsBeside(
   db: Database,
   hadithIds: readonly string[],
-  options: { exclude: readonly string[]; limit: number },
+  options: { grades: readonly string[]; within: number; limit: number },
 ): Promise<string[]> {
   if (hadithIds.length === 0) return [];
-
+  const number = (alias: string) => sql.raw(`substring(${alias}.reference from ' ([0-9]{1,6})$')::int`);
   const rows = await db.execute<{ hadith_id: string }>(sql`
-    SELECT DISTINCT other.hadith_id
-      FROM hadith_narrators seed
-      JOIN hadith_narrators other ON other.narrator_id = seed.narrator_id
-      JOIN hadiths h ON h.hadith_id = other.hadith_id
+    SELECT h.hadith_id, min(abs(${number("h")} - ${number("seed")})) AS distance
+      FROM hadiths seed
+      JOIN hadiths h ON h.chapter_key = seed.chapter_key
      WHERE seed.hadith_id IN (${inList([...hadithIds])})
-       ${excludeClause('other.hadith_id', options.exclude)}
-       AND h.enrichment_version IS NOT NULL
-     ORDER BY other.hadith_id
+       ${excludeClause("h.hadith_id", hadithIds)}
+       AND ${citable(options.grades)}
+       AND abs(${number("h")} - ${number("seed")}) <= ${options.within}
+     GROUP BY h.hadith_id
+     ORDER BY distance, h.hadith_id
      LIMIT ${options.limit}
   `);
   return rowsOf(rows).map((r) => r.hadith_id);

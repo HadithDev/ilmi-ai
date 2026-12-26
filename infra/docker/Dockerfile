@@ -46,6 +46,7 @@ RUN bun build apps/server/src/index.ts            --target=bun --outfile=dist/se
  && bun build apps/enrich/src/index.ts            --target=bun --outfile=dist/enrich.js \
  && bun build packages/core/src/db/migrate.ts     --target=bun --outfile=dist/migrate.js \
  && bun build apps/server/src/ops/compare-models.ts --target=bun --outfile=dist/compare-models.js \
+ && bun build apps/server/src/ops/search-eval.ts --target=bun --outfile=dist/search-eval.js \
  && bun build apps/server/src/ops/harvest-questions.ts --target=bun --outfile=dist/harvest-questions.js \
  && bun build apps/server/src/ops/import-tafsir.ts --target=bun --outfile=dist/import-tafsir.js
 

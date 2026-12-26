@@ -31,7 +31,7 @@ import {
 import { loadEnv, type Env } from "../config/env.ts";
 import { createContainer } from "../container.ts";
 
-const JOBS: Job[] = ["route", "quick", "reflection", "generation"];
+const JOBS: Job[] = ["route", "quick", "plan", "reflection", "generation"];
 
 /**
  * The set: what people actually send a hadith assistant, across all three
@@ -178,6 +178,7 @@ async function compare(base: Env) {
   const live: Partial<Record<Job, string>> = {};
   if (base.MODEL_ROUTE) live.route = base.MODEL_ROUTE;
   if (base.MODEL_QUICK) live.quick = base.MODEL_QUICK;
+  if (base.MODEL_PLAN) live.plan = base.MODEL_PLAN;
   if (base.MODEL_REFLECTION) live.reflection = base.MODEL_REFLECTION;
   if (base.MODEL_GENERATION) live.generation = base.MODEL_GENERATION;
   const configs: Array<{ name: string; overrides: Partial<Record<Job, string>> }> = [
@@ -192,6 +193,7 @@ async function compare(base: Env) {
       ...base,
       MODEL_ROUTE: config.overrides.route,
       MODEL_QUICK: config.overrides.quick,
+      MODEL_PLAN: config.overrides.plan,
       MODEL_REFLECTION: config.overrides.reflection,
       MODEL_GENERATION: config.overrides.generation,
     } as Env;

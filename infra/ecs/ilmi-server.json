@@ -64,10 +64,6 @@
           "value": "2"
         },
         {
-          "name": "TRAVERSAL_LIMIT",
-          "value": "6"
-        },
-        {
           "name": "RERANK_PROVIDER",
           "value": "openrouter"
         },

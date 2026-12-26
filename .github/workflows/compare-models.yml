@@ -10,6 +10,10 @@ name: Compare models
 #                 without running anything. Needs logs:GetLogEvents on
 #                 /ecs/ilmi-server for githubActionsDeployRole, which the
 #                 first run on 2026-12-12 found missing.
+#   mode=search   41 questions through the old and the new search, scored on
+#                 whether a well-known narration was found (search-eval.ts,
+#                 adr-028). Candidates for plan and reflection are tried too
+#                 when given. Spends a few tens of cents at most.
 #   mode=compare  30 questions through the full agent on the live models
 #                 and again on the candidate models. Spends model credit
 #                 (about 60 answers).
@@ -29,19 +33,22 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: list or compare
+        description: list, search or compare
         required: true
         default: list
         type: choice
-        options: [list, compare]
+        options: [list, search, compare]
       route:
         description: Candidate model id for the router (blank keeps the live model)
         required: false
       quick:
         description: Candidate for small-talk and no-evidence replies
         required: false
+      plan:
+        description: Candidate for the search planner
+        required: false
       reflection:
-        description: Candidate for the relevance judge and search planner
+        description: Candidate for the model that reads each hadith found
         required: false
       generation:
         description: Candidate for the answer writer
@@ -78,6 +85,7 @@ jobs:
           IN_MODE: ${{ inputs.mode }}
           IN_ROUTE: ${{ inputs.route }}
           IN_QUICK: ${{ inputs.quick }}
+          IN_PLAN: ${{ inputs.plan }}
           IN_REFLECTION: ${{ inputs.reflection }}
           IN_GENERATION: ${{ inputs.generation }}
         run: |
@@ -87,16 +95,17 @@ jobs:
             MODE=$(jq -r '.mode // "list"' "$f")
             ROUTE=$(jq -r '.route // ""' "$f")
             QUICK=$(jq -r '.quick // ""' "$f")
+            PLAN=$(jq -r '.plan // ""' "$f")
             REFLECTION=$(jq -r '.reflection // ""' "$f")
             GENERATION=$(jq -r '.generation // ""' "$f")
             TASK=$(jq -r '.task // ""' "$f")
           else
             MODE=$IN_MODE ROUTE=$IN_ROUTE QUICK=$IN_QUICK
-            REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION TASK=""
+            PLAN=$IN_PLAN REFLECTION=$IN_REFLECTION GENERATION=$IN_GENERATION TASK=""
           fi
-          case "$MODE" in list|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
+          case "$MODE" in list|search|compare) ;; *) echo "bad mode $MODE"; exit 1;; esac
           # Values go into GITHUB_ENV, so a newline would inject a variable.
-          for v in "$ROUTE" "$QUICK" "$REFLECTION" "$GENERATION"; do
+          for v in "$ROUTE" "$QUICK" "$PLAN" "$REFLECTION" "$GENERATION"; do
             [[ "$v" =~ ^[A-Za-z0-9._:/-]*$ ]] || { echo "bad model id: $v"; exit 1; }
           done
           # `task` re-prints an earlier run's output instead of starting a new
@@ -107,7 +116,7 @@ jobs:
           {
             echo "TASK=$TASK"
             echo "MODE=$MODE"; echo "ROUTE=$ROUTE"; echo "QUICK=$QUICK"
-            echo "REFLECTION=$REFLECTION"; echo "GENERATION=$GENERATION"
+            echo "PLAN=$PLAN"; echo "REFLECTION=$REFLECTION"; echo "GENERATION=$GENERATION"
           } >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -121,16 +130,19 @@ jobs:
           set -euo pipefail
           # Built with jq rather than interpolated, so a model id can never
           # become part of the JSON's structure.
-          overrides=$(jq -n \
+          script=compare-models
+          if [ "$MODE" = "search" ]; then script=search-eval; fi
+          overrides=$(jq -n --arg script "dist/$script.js" --arg plan "$PLAN" \
             --arg mode "$MODE" --arg route "$ROUTE" --arg quick "$QUICK" \
             --arg reflection "$REFLECTION" --arg generation "$GENERATION" \
             '{containerOverrides: [{
                 name: "server",
-                command: ["bun", "run", "dist/compare-models.js"],
+                command: ["bun", "run", $script],
                 environment: ([
                   {name: "COMPARE_MODE", value: $mode},
                   {name: "CANDIDATE_MODEL_ROUTE", value: $route},
                   {name: "CANDIDATE_MODEL_QUICK", value: $quick},
+                  {name: "CANDIDATE_MODEL_PLAN", value: $plan},
                   {name: "CANDIDATE_MODEL_REFLECTION", value: $reflection},
                   {name: "CANDIDATE_MODEL_GENERATION", value: $generation}
                 ] | map(select(.value != "")))

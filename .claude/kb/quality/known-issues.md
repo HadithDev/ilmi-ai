@@ -92,14 +92,13 @@ image, or it switches on a code path that is not there.
 1,732 lines untracked in the Hadith Translation working tree, with the Ilmi sync service on top. One
 `git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
 
-### Retrieval has no traversal or reranker
-Vector fusion is the whole ranking for `concise` answers; `detailed` adds kitab/narrator traversal
-and gap-driven extra rounds ([[retrieval]]), unmeasured. A narration reachable only by an edge — a kitab sibling, a
-verse reference, a scholar-signed juristic relation — is missed, and `RetrievalResult.steps` is
-always empty. `KIND_WEIGHTS` is an informed guess that the gold set should settle. A cross-encoder
-reranker over the top 20 is probably the largest precision win still available.
-(The server template now configures one, [[retrieval]]; its quality is the entry "Open fallbacks and
-the new reranker are unmeasured".)
+### The new search is unmeasured beyond well-known narrations
+Since 2026-12-26 ([[adr-028-plan-search-read]]). `search-eval.ts` checks whether 38 questions find a
+narration any student would expect; it says nothing about the rest of the evidence and nobody
+qualified has reviewed it. Unmeasured: how often the reader wrongly **rejects** a good hadith (it is
+then lost to the answer), its judgement in Urdu and Arabic, the rank weights, and the added wait.
+Parallel narrations are not grouped, so one hadith in three collections can take three of five
+places. Fix: the gold set (B1), then a parallels table.
 
 ### Verses and tafsir are retrievable in the contract but not in practice
 `Citation` carries them; the retriever searches only `:Hadith` vectors. A question whose answer is
@@ -112,7 +111,8 @@ Since 2026-12-26 ([[adr-027-open-models-only]]). None of this has been run:
 
 - **Fallbacks under strict JSON.** `deepseek/deepseek-v4.1-flash` as the router's fallback and
   `z-ai/glm-5.3-flash` as the judge's are only asked for structured output via
-  `require_parameters`. A router reply that does not parse fails toward `evidence`.
+  `require_parameters`. A router reply that does not parse fails toward `evidence`; a plan that does
+  not parse leaves only the question to search with; a reading that does not parse makes the answer partial.
 - **Kimi K3.1 Pro on the quote-check rewrite.** It was compared once as a writer and rejected on
   style (opens "Yes"/"No" more often). How well it repairs a quotation is unknown.
 - **`qwen/qwen3-reranker-8b`** replaced `cohere/rerank-5-fast` with no quality measurement, in any
@@ -364,10 +364,8 @@ as published. **Do:** leave it out when tafsir is vectorised, or it crowds out r
 
 ## Low
 
-### The work trail is English-only and summarises the expander
-Step titles in the live trail ([[adr-020-live-work-trail]]) are English whatever the answer
-language, and a detailed answer's extra search rounds appear as one step closed after they all ran,
-not one per round. Fixing the second needs a callback from `createEvidenceExpander`.
+### The work trail is English-only
+Step titles in the live trail ([[adr-020-live-work-trail]]) are English whatever the answer language.
 
 ### `Hadiths.reference` is empty corpus-wide
 Citations are synthesised as `collection + conventionalId`. Both parts are real; the string is not

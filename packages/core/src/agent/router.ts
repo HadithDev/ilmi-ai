@@ -40,8 +40,6 @@ export interface RouteDecision {
   /** The question made self-contained using the conversation, so a
    *  follow-up like "and for women?" can be searched on its own. */
   standalone: string;
-  /** Up to three search phrasings in the vocabulary the sources use. */
-  queries: string[];
   /** The router's own one-sentence reason for the route, shown in the work
    *  trail. Empty when the model gave none. */
   reason: string;
@@ -54,24 +52,24 @@ const RouterOutput = z.object({
   route: z.enum(["chat", "general", "evidence"]),
   depth: z.enum(["concise", "detailed", "as_asked"]),
   standalone: z.string(),
-  queries: z.array(z.string()),
   // Optional on read so a provider that drops it still yields a decision.
   reason: z.string().optional(),
 });
 
 /**
  * Hand-written rather than derived: strict structured output wants every
- * property required and no extras, and this is four fields.
+ * property required and no extras, and this is four fields. What to search
+ * for is not one of them: that is `search-plan.ts`, which can take the room
+ * to think about it without slowing down "thanks".
  */
 const ROUTER_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["route", "depth", "standalone", "queries", "reason"],
+  required: ["route", "depth", "standalone", "reason"],
   properties: {
     route: { type: "string", enum: ["chat", "general", "evidence"] },
     depth: { type: "string", enum: ["concise", "detailed", "as_asked"] },
     standalone: { type: "string" },
-    queries: { type: "array", items: { type: "string" } },
     reason: { type: "string" },
   },
 } as const;
@@ -80,7 +78,6 @@ const ROUTER_JSON_SCHEMA = {
 const ROUTER_HISTORY_TURNS = 4;
 /** Each earlier turn is cut to this many characters for the router. */
 const ROUTER_TURN_CHARS = 600;
-const MAX_QUERIES = 3;
 
 export const ROUTER_SYSTEM = `
 You route messages sent to Ilmi, an assistant that answers questions from a
@@ -116,14 +113,6 @@ standalone
   The message rewritten so it makes sense without the conversation, in the
   language it was written in. If it already does, repeat it unchanged.
 
-queries
-  For evidence only, one to three short search phrasings in English that name
-  what a relevant hadith would talk about, in the vocabulary a hadith or its
-  chapter title would use rather than the asker's. Someone asking whether
-  eating by mistake breaks a fast is asking about forgetfulness while fasting.
-  Include the Arabic term in Latin letters where there is one (wudu, niyyah,
-  riba). For chat and general, an empty list.
-
 reason
   One short sentence in plain English saying why you chose this route, as the
   reader will see it in the list of what Ilmi did ("This asks what the hadith
@@ -142,7 +131,6 @@ export async function route(
     route: "evidence",
     depth: null,
     standalone: question,
-    queries: [],
     reason: "",
     fellBack: true,
   };
@@ -191,15 +179,12 @@ export function parseDecision(reply: string, question: string): RouteDecision | 
   const parsed = RouterOutput.safeParse(json);
   if (!parsed.success) return null;
 
-  const { route, depth, standalone, queries, reason } = parsed.data;
-  const cleaned = [...new Set(queries.map((q) => q.trim()).filter(Boolean))].slice(0, MAX_QUERIES);
+  const { route, depth, standalone, reason } = parsed.data;
 
   return {
     route,
     depth: depth === "as_asked" ? null : depth,
     standalone: standalone.trim() || question,
-    // A chat or general route never searches, so phrasings for it are noise.
-    queries: route === "evidence" ? cleaned : [],
     reason: (reason ?? "").trim().slice(0, 300),
     fellBack: false,
   };

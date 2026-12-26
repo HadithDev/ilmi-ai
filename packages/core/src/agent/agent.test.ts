@@ -6,14 +6,16 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { AskRequest } from "@ilmi/contracts";
+import type { AskRequest, AskResponse } from "@ilmi/contracts";
 import type { LlmClient, LlmRequest } from "../llm/client.ts";
-import type { EvidenceExpander, RetrievalQuery, RetrievalResult, Retriever } from "../retrieval/index.ts";
-import { DEPTH_BUDGET, createAgent, interleave, normaliseForQuote, parseVerdict, unverifiedQuotes } from "./agent.ts";
+import type { Library, LibraryQuery, RetrievedHadith } from "../retrieval/index.ts";
+import { DEPTH_BUDGET, createAgent, normaliseForQuote, unverifiedQuotes } from "./agent.ts";
+import { READ_PER_ROUND, parseReading } from "./evidence.ts";
 import { parseDecision } from "./router.ts";
+import { parsePlan } from "./search-plan.ts";
 import { CHAT_RULES, GENERAL_RULES, GROUNDING_RULES } from "./types.ts";
 
-function hadith(id: string): RetrievalResult["hadiths"][number] {
+function hadith(id: string): RetrievedHadith {
   return {
     hadithId: id as never,
     reference: `Sahih Bukhari ${id}`,
@@ -23,19 +25,40 @@ function hadith(id: string): RetrievalResult["hadiths"][number] {
     text: { en: `text ${id}` },
     score: 1,
     via: { kind: "search", matched: "question" },
-  } as RetrievalResult["hadiths"][number];
+  } as RetrievedHadith;
 }
 
-/** A model that answers per job and records every request. */
-function fakeLlm(opts: { route: unknown; judge?: string; prose?: string; routeThrows?: boolean }) {
+const NO_SEARCHES = { phrasings: [], english_words: [], arabic_words: [], urdu_words: [] };
+
+/** The plan a fake planner returns unless a test gives its own. */
+const PLAN = {
+  looking_for: "A hadith on forgetting while fasting",
+  phrasings: ["forgetfulness while fasting"],
+  english_words: ["forgets fasting"],
+  arabic_words: ["نسي صائم"],
+  urdu_words: [],
+};
+
+/** A reading that accepts these candidate numbers. */
+const accepts = (direct: number[], extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ direct, related: [], verdict: "sufficient", reason: "They speak to it.", ...NO_SEARCHES, ...extra });
+
+/** A model that answers per job and records every request. `read` may be a
+ *  list, one reply per round. */
+function fakeLlm(opts: { route: unknown; plan?: unknown; read?: string | string[]; prose?: string; routeThrows?: boolean }) {
   const calls: LlmRequest[] = [];
+  let reads = 0;
   const reply = (req: LlmRequest) => {
     calls.push(req);
     if (req.job === "route") {
       if (opts.routeThrows) throw new Error("402 credits");
       return typeof opts.route === "string" ? opts.route : JSON.stringify(opts.route);
     }
-    if (req.job === "reflection") return opts.judge ?? "sufficient";
+    if (req.job === "plan") return typeof opts.plan === "string" ? opts.plan : JSON.stringify(opts.plan ?? PLAN);
+    if (req.job === "reflection") {
+      const all = Array.isArray(opts.read) ? opts.read : [opts.read ?? accepts([1, 2])];
+      return all[Math.min(reads++, all.length - 1)]!;
+    }
     return opts.prose ?? "An answer [1] with a stray [9].";
   };
   const llm: LlmClient = {
@@ -48,16 +71,21 @@ function fakeLlm(opts: { route: unknown; judge?: string; prose?: string; routeTh
   return { llm, calls, writer: () => calls.find((c) => c.job === "generation" || c.job === "quick")! };
 }
 
-function fakeRetriever(byQuery: Record<string, string[]> = {}) {
-  const asked: string[] = [];
-  const retriever: Retriever = {
-    async retrieve(q: RetrievalQuery) {
-      asked.push(q.question);
-      return { hadiths: (byQuery[q.question] ?? ["1", "2"]).map(hadith), steps: [] };
+/** A library that returns one list per round and records what was asked. */
+function fakeLibrary(...rounds: string[][]) {
+  const asked: LibraryQuery[] = [];
+  const library: Library = {
+    async search(q) {
+      const ids = rounds.length === 0 ? ["1", "2"] : (rounds[asked.length] ?? []);
+      asked.push(q);
+      return { hadiths: ids.map(hadith), considered: ids.length, ranked: true };
     },
   };
-  return { retriever, asked };
+  return { library, asked };
 }
+
+/** Hadith ids an answer cites, in order. */
+const cited = (res: AskResponse) => res.citations.map((c) => (c.kind === "hadith" ? String(c.hadithId) : ""));
 
 const ask = (question: string, extra: Partial<AskRequest> = {}): AskRequest => ({
   question,
@@ -70,10 +98,10 @@ const ask = (question: string, extra: Partial<AskRequest> = {}): AskRequest => (
 describe("routing", () => {
   it("answers small talk without sources, citations or a judge", async () => {
     const { llm, calls, writer } = fakeLlm({
-      route: { route: "chat", depth: "as_asked", standalone: "what can you help me with?", queries: [] },
+      route: { route: "chat", depth: "as_asked", standalone: "what can you help me with?" },
       prose: "I answer from six collections [1].",
     });
-    const agent = createAgent({ llm, retriever: fakeRetriever().retriever, library: async () => "6 collections" });
+    const agent = createAgent({ llm, library: fakeLibrary().library, describeLibrary: async () => "6 collections" });
     const res = await agent.answer(ask("what can you help me with?"), "c");
 
     expect(res.route).toBe("chat");
@@ -89,63 +117,75 @@ describe("routing", () => {
 
   it("labels a general answer as unsourced and keeps it on the general rules", async () => {
     const { llm, writer } = fakeLlm({
-      route: { route: "general", depth: "as_asked", standalone: "what is an isnad?", queries: [] },
+      route: { route: "general", depth: "as_asked", standalone: "what is an isnad?" },
     });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("what is an isnad?"), "c");
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("what is an isnad?"), "c");
     expect(res.route).toBe("general");
     expect(res.grounded).toBe(false);
     expect(writer().system).toBe(GENERAL_RULES);
     expect(res.citations).toEqual([]);
   });
 
-  it("searches the question and every phrasing, and cites what came back", async () => {
+  it("searches the question and everything planned, and cites only what was accepted", async () => {
     const { llm, writer } = fakeLlm({
-      route: {
-        route: "evidence",
-        depth: "as_asked",
-        standalone: "does eating by mistake break a fast?",
-        queries: ["forgetfulness while fasting", "eating forgetfully sawm"],
-      },
+      route: { route: "evidence", depth: "as_asked", standalone: "does eating by mistake break a fast?" },
+      read: accepts([3, 1]),
     });
-    const { retriever, asked } = fakeRetriever({
-      "does eating by mistake break a fast?": ["1", "2"],
-      "forgetfulness while fasting": ["3", "1"],
-      "eating forgetfully sawm": ["4"],
-    });
-    const res = await createAgent({ llm, retriever }).answer(ask("does eating by mistake break a fast?"), "c");
+    const { library, asked } = fakeLibrary(["1", "2", "3"]);
+    const res = await createAgent({ llm, library }).answer(ask("does eating by mistake break a fast?"), "c");
 
-    expect(asked.sort()).toEqual(
-      ["does eating by mistake break a fast?", "eating forgetfully sawm", "forgetfulness while fasting"].sort(),
-    );
-    expect(res.route).toBe("evidence");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.phrasings).toEqual(["does eating by mistake break a fast?", "forgetfulness while fasting"]);
+    expect(asked[0]!.words).toEqual([
+      { language: "en", words: "forgets fasting" },
+      { language: "ar", words: "نسي صائم" },
+    ]);
     expect(res.grounded).toBe(true);
-    expect(res.citations.map((c) => (c.kind === "hadith" ? String(c.hadithId) : ""))).toEqual(["1", "3", "4", "2"]);
+    // Strongest first, and the one that was read and rejected is not cited.
+    expect(cited(res)).toEqual(["3", "1"]);
     expect(writer().system).toBe(GROUNDING_RULES);
+    expect(String(writer().messages[0]!.content)).not.toContain("text 2");
     expect(writer().maxTokens).toBe(DEPTH_BUDGET.concise.maxTokens);
     expect(writer().effort).toBeNull();
     expect(res.answer).toBe("An answer [1] with a stray .");
   });
 
+  it("searches with the question alone when the plan fails", async () => {
+    const { llm } = fakeLlm({ route: { route: "evidence", depth: "as_asked", standalone: "q" }, plan: "sorry, no" });
+    const { library, asked } = fakeLibrary();
+    const res = await createAgent({ llm, library }).answer(ask("q"), "c");
+    expect(asked[0]!.phrasings).toEqual(["q"]);
+    expect(res.citations).toHaveLength(2);
+    expect(res.trail.find((s) => s.title.startsWith("Could not plan"))?.state).toBe("failed");
+  });
+
+  it("looks a reference up by number", async () => {
+    const { llm } = fakeLlm({ route: { route: "evidence", depth: "as_asked", standalone: "What is Sahih Bukhari 6014?" } });
+    const { library, asked } = fakeLibrary();
+    await createAgent({ llm, library }).answer(ask("What is Sahih Bukhari 6014?"), "c");
+    expect(asked[0]!.references).toEqual([{ collection: "bukhari", number: "6014" }]);
+  });
+
   it("falls back to searching when the router fails", async () => {
     const { llm } = fakeLlm({ route: null, routeThrows: true });
-    const { retriever, asked } = fakeRetriever();
-    const res = await createAgent({ llm, retriever }).answer(ask("is music allowed?"), "c");
+    const { library, asked } = fakeLibrary();
+    const res = await createAgent({ llm, library }).answer(ask("is music allowed?"), "c");
     expect(res.route).toBe("evidence");
-    expect(asked).toContain("is music allowed?");
+    expect(asked[0]!.phrasings).toContain("is music allowed?");
   });
 
   it("falls back to searching when the router replies with nonsense", async () => {
     const { llm } = fakeLlm({ route: "I think this is chat" });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("hi"), "c");
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("hi"), "c");
     expect(res.route).toBe("evidence");
   });
 
-  it("shows no citations when the judge finds none of them relevant", async () => {
+  it("shows no citations when none of them answers", async () => {
     const { llm, writer } = fakeLlm({
-      route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
-      judge: "none",
+      route: { route: "evidence", depth: "as_asked", standalone: "q" },
+      read: accepts([], { verdict: "none" }),
     });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
     expect(res.citations).toEqual([]);
     expect(res.grounded).toBe(false);
     expect(res.sufficiency).toBe("none");
@@ -154,49 +194,29 @@ describe("routing", () => {
 });
 
 describe("depth", () => {
-  it("lets the router upgrade one answer to detailed, which looks again", async () => {
+  it("lets the router upgrade one answer to detailed, which reads and keeps more", async () => {
     const { llm, writer } = fakeLlm({
-      route: { route: "evidence", depth: "detailed", standalone: "explain zakat in detail", queries: [] },
+      route: { route: "evidence", depth: "detailed", standalone: "explain zakat in detail" },
+      read: accepts([1], { related: [2] }),
     });
-    let expanded = false;
-    const expander: EvidenceExpander = {
-      async expand(query, seeds) {
-        expanded = true;
-        expect(query.limit).toBe(DEPTH_BUDGET.detailed.evidence);
-        return { hadiths: [...seeds, hadith("9")], steps: [{ from: "1", edge: "same kitab", to: "9", status: "verified" }] };
-      },
-    };
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever, expander }).answer(
-      ask("explain zakat in detail"),
-      "c",
-    );
-    expect(expanded).toBe(true);
+    const { library, asked } = fakeLibrary();
+    const res = await createAgent({ llm, library }).answer(ask("explain zakat in detail"), "c");
+    expect(asked[0]!.limit).toBe(READ_PER_ROUND.detailed);
     expect(res.depth).toBe("detailed");
     expect(writer().maxTokens).toBe(DEPTH_BUDGET.detailed.maxTokens);
-    expect(res.citations).toHaveLength(3);
-    expect(res.traversal.some((t) => t.edge === "same kitab")).toBe(true);
-  });
-
-  it("never expands a concise answer", async () => {
-    const { llm } = fakeLlm({ route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] } });
-    const expander: EvidenceExpander = {
-      expand: async () => {
-        throw new Error("must not be called");
-      },
-    };
-    await createAgent({ llm, retriever: fakeRetriever().retriever, expander }).answer(ask("q"), "c");
+    expect(cited(res)).toEqual(["1", "2"]);
   });
 });
 
 describe("history", () => {
   it("gives the router the conversation and searches the standalone question", async () => {
     const { llm, calls } = fakeLlm({
-      route: { route: "evidence", depth: "as_asked", standalone: "does fasting apply to travellers?", queries: [] },
+      route: { route: "evidence", depth: "as_asked", standalone: "does fasting apply to travellers?" },
     });
-    const { retriever, asked } = fakeRetriever();
+    const { library, asked } = fakeLibrary();
     await createAgent({
       llm,
-      retriever,
+      library,
       history: async () => [
         { role: "user", content: "what breaks a fast?" },
         { role: "assistant", content: "Eating deliberately [1]." },
@@ -204,18 +224,18 @@ describe("history", () => {
     }).answer(ask("and for travellers?"), "c");
 
     expect(String(calls.find((c) => c.job === "route")!.messages[0]!.content)).toContain("what breaks a fast?");
-    expect(asked).toContain("does fasting apply to travellers?");
+    expect(asked[0]!.phrasings).toContain("does fasting apply to travellers?");
   });
 });
 
 describe("streaming", () => {
   it("emits empty citations for small talk, then the reply", async () => {
     const { llm } = fakeLlm({
-      route: { route: "chat", depth: "as_asked", standalone: "salam", queries: [] },
+      route: { route: "chat", depth: "as_asked", standalone: "salam" },
       prose: "Wa alaikum assalam.",
     });
     const events = [];
-    for await (const e of createAgent({ llm, retriever: fakeRetriever().retriever }).answerStream(ask("salam"), "c")) {
+    for await (const e of createAgent({ llm, library: fakeLibrary().library }).answerStream(ask("salam"), "c")) {
       events.push(e);
     }
     expect(events.find((e) => e.type === "citations")).toEqual({ type: "citations", citations: [] });
@@ -225,17 +245,11 @@ describe("streaming", () => {
 });
 
 describe("parseDecision", () => {
-  it("drops phrasings for a route that never searches, and caps them at three", () => {
-    expect(parseDecision('{"route":"chat","depth":"as_asked","standalone":"hi","queries":["x"]}', "hi")?.queries).toEqual([]);
-    const d = parseDecision(
-      '```json\n{"route":"evidence","depth":"concise","standalone":"","queries":["a","a","b","c","d"]}\n```',
-      "orig",
-    );
-    expect(d).toEqual({
+  it("falls back to the question when no standalone form came", () => {
+    expect(parseDecision('```json\n{"route":"evidence","depth":"concise","standalone":""}\n```', "orig")).toEqual({
       route: "evidence",
       depth: "concise",
       standalone: "orig",
-      queries: ["a", "b", "c"],
       reason: "",
       fellBack: false,
     });
@@ -243,21 +257,14 @@ describe("parseDecision", () => {
 
   it("keeps the router's own reason for the trail", () => {
     const d = parseDecision(
-      '{"route":"evidence","depth":"as_asked","standalone":"q","queries":[],"reason":"Asks what the hadith say about fasting."}',
+      '{"route":"evidence","depth":"as_asked","standalone":"q","reason":"Asks what the hadith say about fasting."}',
       "q",
     );
     expect(d?.reason).toBe("Asks what the hadith say about fasting.");
   });
 
   it("refuses an unknown route rather than guessing one", () => {
-    expect(parseDecision('{"route":"ruling","depth":"as_asked","standalone":"q","queries":[]}', "q")).toBeNull();
-  });
-});
-
-describe("interleave", () => {
-  it("gives each phrasing its best hit first and drops repeats", () => {
-    const ids = interleave([[hadith("1"), hadith("2")], [hadith("2"), hadith("3")], []]).map((h) => h.hadithId);
-    expect(ids).toEqual(["1", "2", "3"] as never);
+    expect(parseDecision('{"route":"ruling","depth":"as_asked","standalone":"q"}', "q")).toBeNull();
   });
 });
 
@@ -276,33 +283,112 @@ describe("quotation check (adr-018)", () => {
 
   it("rewrites on the fallback model when a quotation is not in the sources", async () => {
     const { llm, calls } = fakeLlm({
-      route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
+      route: { route: "evidence", depth: "as_asked", standalone: "q" },
       prose: "It says “this sentence is not in any source at all” [1].",
     });
-    await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
+    await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
     const writes = calls.filter((c) => c.job === "generation");
     expect(writes).toHaveLength(2);
     expect(writes[1]!.useFallback).toBe(true);
   });
 });
 
-describe("second look on partial", () => {
-  it("searches once more for a concise answer the judge calls partial, then re-judges", async () => {
+describe("looking again", () => {
+  const evidence = { route: "evidence", depth: "as_asked", standalone: "q" };
+  const more = { ...NO_SEARCHES, phrasings: ["what is still missing"], arabic_words: ["ناسيا"] };
+
+  it("searches for what is missing, beside what it accepted, and never rereads", async () => {
     const { llm, calls } = fakeLlm({
-      route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
-      judge: "partial",
+      route: evidence,
+      read: [accepts([2], { verdict: "partial", ...more }), accepts([1])],
     });
-    let options: unknown;
-    const expander: EvidenceExpander = {
-      async expand(_q, seeds, _tried, _u, opts) {
-        options = opts;
-        return { hadiths: [...seeds, hadith("7")], steps: [] };
+    const { library, asked } = fakeLibrary(["1", "2"], ["7"]);
+    const res = await createAgent({ llm, library }).answer(ask("q"), "c");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.phrasings).toEqual(["what is still missing"]);
+    expect(asked[1]!.beside).toEqual(["2"]);
+    expect(asked[1]!.exclude).toEqual(["1", "2"]);
+    expect(cited(res)).toEqual(["2", "7"]);
+    expect(res.sufficiency).toBe("sufficient");
+    // The second reading knows what the first accepted.
+    expect(String(calls.filter((c) => c.job === "reflection")[1]!.messages[0]!.content)).toContain("Already accepted:\n- text 2");
+  });
+
+  it("looks again when the first search found nothing useful", async () => {
+    const { llm } = fakeLlm({ route: evidence, read: [accepts([], { verdict: "none", ...more }), accepts([1])] });
+    const { library } = fakeLibrary(["1"], ["8"]);
+    const res = await createAgent({ llm, library }).answer(ask("q"), "c");
+    expect(cited(res)).toEqual(["8"]);
+  });
+
+  it("stops after one extra round for a concise answer, and after the set number for a detailed one", async () => {
+    let n = 0;
+    const never = () => accepts([], { verdict: "partial", related: [1], ...NO_SEARCHES, phrasings: [`another way ${n++}`] });
+    const read = Array.from({ length: 9 }, never);
+    const lists = Array.from({ length: 9 }, (_, i) => [`h${i}`]);
+    const concise = fakeLibrary(...lists);
+    await createAgent({ llm: fakeLlm({ route: evidence, read }).llm, library: concise.library }).answer(ask("q"), "c");
+    expect(concise.asked).toHaveLength(2);
+    const detailed = fakeLibrary(...lists);
+    await createAgent({ llm: fakeLlm({ route: { ...evidence, depth: "detailed" }, read }).llm, library: detailed.library, detailedRounds: 3 }).answer(ask("q"), "c");
+    expect(detailed.asked).toHaveLength(4);
+  });
+
+  it("does not repeat a search that was already tried", async () => {
+    const { llm } = fakeLlm({
+      route: evidence,
+      read: accepts([1], { verdict: "partial", ...NO_SEARCHES, phrasings: ["Forgetfulness while fasting"] }),
+    });
+    const { library, asked } = fakeLibrary(["1"], ["2"]);
+    await createAgent({ llm, library }).answer(ask("q"), "c");
+    expect(asked).toHaveLength(1);
+  });
+
+  it("never calls it a full answer when nothing was accepted directly", async () => {
+    const { llm } = fakeLlm({ route: evidence, read: accepts([], { related: [1], verdict: "sufficient" }) });
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
+    expect(res.sufficiency).toBe("partial");
+  });
+
+  it("treats unreadable verdicts as a partial answer, not as a full one", async () => {
+    const { llm } = fakeLlm({ route: evidence, read: "sufficient, I think" });
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
+    expect(res.sufficiency).toBe("partial");
+    expect(res.trail.find((s) => s.kind === "judge")?.state).toBe("failed");
+  });
+
+  it("keeps the first round when the second search fails, but reports a first one that fails", async () => {
+    const { llm } = fakeLlm({ route: evidence, read: accepts([1], { verdict: "partial", ...more }) });
+    let n = 0;
+    const flaky: Library = {
+      async search() {
+        if (n++ > 0) throw new Error("down");
+        return { hadiths: [hadith("1")], considered: 1, ranked: true };
       },
     };
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever, expander }).answer(ask("q"), "c");
-    expect(options).toEqual({ maxRounds: 1, traverse: false });
-    expect(calls.filter((c) => c.job === "reflection")).toHaveLength(2);
-    expect(res.citations).toHaveLength(3);
+    expect(cited(await createAgent({ llm, library: flaky }).answer(ask("q"), "c"))).toEqual(["1"]);
+    await expect(createAgent({ llm, library: flaky }).answer(ask("q"), "c")).rejects.toThrow("down");
+  });
+
+  it("ignores a number that names no candidate", () => {
+    expect(parseReading(accepts([1, 9, 0, 1]), [hadith("a")])?.direct.map((h) => String(h.hadithId))).toEqual(["a"]);
+  });
+});
+
+describe("the search plan", () => {
+  it("drops sentences from memory, operators and repeats", () => {
+    const plan = parsePlan(JSON.stringify({
+      ...PLAN,
+      phrasings: ["Kind to neighbours", "kind to  neighbours", ""],
+      english_words: ["\"neighbor\" & inherit", "Gabriel kept urging me about the neighbor"],
+    }));
+    expect(plan?.phrasings).toEqual(["Kind to neighbours"]);
+    expect(plan?.words.filter((w) => w.language === "en")).toEqual([{ language: "en", words: "neighbor inherit" }]);
+  });
+
+  it("is no plan when it asks for nothing", () => {
+    expect(parsePlan(JSON.stringify({ looking_for: "", ...NO_SEARCHES }))).toBeNull();
+    expect(parsePlan("I cannot help with that")).toBeNull();
   });
 });
 
@@ -311,14 +397,13 @@ describe("work trail (adr-020)", () => {
     route: "evidence",
     depth: "as_asked",
     standalone: "does eating by mistake break a fast?",
-    queries: ["forgetfulness while fasting"],
     reason: "Asks what the hadith say about an act while fasting.",
   };
 
   it("streams each step live, in the order the work happened, before the citations", async () => {
-    const { llm } = fakeLlm({ route: evidenceRoute, judge: "sufficient — [1] and [2] address eating by mistake." });
+    const { llm } = fakeLlm({ route: evidenceRoute });
     const events = [];
-    for await (const e of createAgent({ llm, retriever: fakeRetriever().retriever }).answerStream(ask("eating by mistake?"), "c")) {
+    for await (const e of createAgent({ llm, library: fakeLibrary().library }).answerStream(ask("eating by mistake?"), "c")) {
       events.push(e);
     }
     const kinds = events.map((e) => (e.type === "step" ? `${e.step.kind}:${e.step.state}` : e.type));
@@ -326,6 +411,8 @@ describe("work trail (adr-020)", () => {
     // complete up to judging before a single source card is sent.
     const firstCitations = kinds.indexOf("citations");
     expect(kinds.slice(0, firstCitations).filter((k) => k.includes(":"))).toEqual([
+      "route:running",
+      "route:done",
       "route:running",
       "route:done",
       "search:running",
@@ -340,17 +427,20 @@ describe("work trail (adr-020)", () => {
   it("fills steps with what actually happened, not canned text", async () => {
     const { llm } = fakeLlm({
       route: evidenceRoute,
-      judge: "partial — [1] mentions fasting but not mistakes.",
+      read: accepts([1], { verdict: "partial", reason: "It mentions fasting but not mistakes." }),
       prose: "It is reported that “text one in full” [1].",
     });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("eating by mistake?"), "c");
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("eating by mistake?"), "c");
     const byKind = Object.fromEntries(res.trail.map((s) => [s.kind, s]));
-    expect(byKind.route!.detail).toContain("Asks what the hadith say about an act while fasting.");
-    expect(byKind.search!.detail).toContain("Searched for “forgetfulness while fasting”");
-    expect(byKind.search!.detail).toContain("Sahih Bukhari 1");
-    expect(byKind.search!.title).toBe("Found 2 hadith that might help");
-    expect(byKind.judge!.title).toBe("They answer part of your question");
-    expect(byKind.judge!.detail).toEqual(["[1] mentions fasting but not mistakes."]);
+    expect(res.trail[0]!.detail).toContain("Asks what the hadith say about an act while fasting.");
+    expect(byKind.route!.detail).toEqual(["A hadith on forgetting while fasting"]);
+    expect(byKind.search!.detail).toEqual([
+      "By meaning: “does eating by mistake break a fast?”, “forgetfulness while fasting”",
+      "By word: forgets fasting, نسي صائم",
+    ]);
+    expect(byKind.search!.title).toBe("Compared 2 hadith and picked the 2 closest");
+    expect(byKind.judge!.title).toBe("1 of 2 answer your question");
+    expect(byKind.judge!.detail).toEqual(["It mentions fasting but not mistakes.", "Sahih Bukhari 1"]);
     expect(res.trail.every((s) => s.state !== "running")).toBe(true);
   });
 
@@ -367,7 +457,7 @@ describe("work trail (adr-020)", () => {
       },
     };
     const events = [];
-    for await (const e of createAgent({ llm, retriever: fakeRetriever().retriever }).answerStream(ask("q"), "c")) events.push(e);
+    for await (const e of createAgent({ llm, library: fakeLibrary().library }).answerStream(ask("q"), "c")) events.push(e);
     const done = events.find((e) => e.type === "done");
     const trail = done?.type === "done" ? done.response.trail : [];
     expect(trail.find((s) => s.kind === "route")?.model).toBe("z-ai/glm-5.3-flash");
@@ -377,25 +467,13 @@ describe("work trail (adr-020)", () => {
 
   it("says when the router failed instead of presenting the default as a decision", async () => {
     const { llm } = fakeLlm({ route: "", routeThrows: true });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
     expect(res.trail[0]!.title).toContain("Not sure what kind of question");
   });
 
   it("shows no search or judge step for small talk", async () => {
-    const { llm } = fakeLlm({ route: { route: "chat", depth: "as_asked", standalone: "salam", queries: [], reason: "A greeting." } });
-    const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("salam"), "c");
+    const { llm } = fakeLlm({ route: { route: "chat", depth: "as_asked", standalone: "salam", reason: "A greeting." } });
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("salam"), "c");
     expect(res.trail.map((s) => s.kind)).toEqual(["route", "write"]);
-  });
-});
-
-describe("parseVerdict", () => {
-  it("lets the word decide and keeps the sentence as the reason", () => {
-    expect(parseVerdict("sufficient — [1] answers it.")).toEqual({ verdict: "sufficient", reason: "[1] answers it.", failed: false });
-    expect(parseVerdict("**None**: nothing on travel.").verdict).toBe("none");
-    expect(parseVerdict("none").reason).toBe("");
-  });
-
-  it("reads anything unrecognised as partial, never as sufficient", () => {
-    expect(parseVerdict("I think they are sufficient").verdict).toBe("partial");
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Model routing.
  *
- * Four jobs with very different volume and quality profiles. Routing them all
+ * Jobs with very different volume and quality profiles. Routing them all
  * to one model wastes money at the bottom and quality at the top, so each job
  * names its own model and request shape here rather than at the call site.
  *
@@ -69,8 +69,13 @@ export type Job =
   /** In the request path, so latency is user-visible. Step-back and HyDE are
    *  small, well-specified rewrites — no reasoning required. */
   | "query_transform"
-  /** Decides whether the gathered evidence answers the question. Cheap to
-   *  run, expensive to get wrong: a false "sufficient" ends the loop early. */
+  /** Decides what to search the library for: phrasings and exact words, in
+   *  English and Arabic. Needs to know the hadith literature; what it
+   *  writes is only searched with, never shown as a text. */
+  | "plan"
+  /** Reads each hadith found, says which ones answer the question, and what
+   *  to search for next if they do not. Cheap to run, expensive to get
+   *  wrong: only what it accepts reaches the writer. */
   | "reflection"
   /** Decides, before anything is searched, whether a message needs evidence
    *  at all, and writes the search phrasings if it does. In front of every
@@ -116,6 +121,13 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
     fallback: MODELS.DEEPSEEK_V4_1_FLASH,
     maxTokens: 1_000,
     effort: null,
+    stream: false,
+  },
+  plan: {
+    model: MODELS.DEEPSEEK_V4_1_FLASH,
+    fallback: MODELS.GLM_5_3_FLASH,
+    maxTokens: 800,
+    effort: "low",
     stream: false,
   },
   reflection: {
