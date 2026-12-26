@@ -274,7 +274,7 @@ describe("quotation check (adr-018)", () => {
     expect(unverifiedQuotes("the so-called “forgetfulness exception”", src)).toEqual([]);
   });
 
-  it("rewrites on the default model when a quotation is not in the sources", async () => {
+  it("rewrites on the fallback model when a quotation is not in the sources", async () => {
     const { llm, calls } = fakeLlm({
       route: { route: "evidence", depth: "as_asked", standalone: "q", queries: [] },
       prose: "It says “this sentence is not in any source at all” [1].",
@@ -282,7 +282,7 @@ describe("quotation check (adr-018)", () => {
     await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
     const writes = calls.filter((c) => c.job === "generation");
     expect(writes).toHaveLength(2);
-    expect(writes[1]!.preferDefault).toBe(true);
+    expect(writes[1]!.useFallback).toBe(true);
   });
 });
 
@@ -358,7 +358,7 @@ describe("work trail (adr-020)", () => {
     const { llm: base } = fakeLlm({ route: evidenceRoute });
     const llm: LlmClient = {
       complete: async (req) => {
-        req.onModel?.(req.job === "route" ? "z-ai/glm-5.3-flash" : "anthropic/claude-haiku-4.5");
+        req.onModel?.(req.job === "route" ? "z-ai/glm-5.3-flash" : "deepseek/deepseek-v4.1-flash");
         return base.complete(req);
       },
       stream: (req) => {
@@ -371,7 +371,7 @@ describe("work trail (adr-020)", () => {
     const done = events.find((e) => e.type === "done");
     const trail = done?.type === "done" ? done.response.trail : [];
     expect(trail.find((s) => s.kind === "route")?.model).toBe("z-ai/glm-5.3-flash");
-    expect(trail.find((s) => s.kind === "judge")?.model).toBe("anthropic/claude-haiku-4.5");
+    expect(trail.find((s) => s.kind === "judge")?.model).toBe("deepseek/deepseek-v4.1-flash");
     expect(trail.find((s) => s.kind === "write")?.model).toBe("z-ai/glm-5.4");
   });
 

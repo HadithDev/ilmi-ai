@@ -1,7 +1,7 @@
 ---
 title: "ADR-019: GLM 5.4 writes the answers, and the model choice lives in the repository"
-updated: 2026-12-13
-status: accepted
+updated: 2026-12-26
+status: accepted · Claude fallback superseded by ADR-027, and its GLM measurements invalid (see there)
 ---
 
 # ADR-019 — An open writer, chosen by reading, and a model file that deploys

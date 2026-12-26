@@ -131,8 +131,8 @@ step_task_role() {
 # ── 3. let ECS read the secret ─────────────────────────────────────────────
 step_exec_secret() {
   head "ecsTaskExecutionRole → ilmi/backend/secrets"
-  # The task definitions pull NEO4J_PASSWORD, DATABASE_URL, ANTHROPIC_API_KEY
-  # and OPENROUTER_API_KEY from this secret. Without this grant, tasks fail to
+  # The task definitions pull DATABASE_URL and OPENROUTER_API_KEY, among
+  # others, from this secret. Without this grant, tasks fail to
   # START — the error surfaces as a stopped task with a ResourceInitialization
   # message, not as an application error, which is confusing the first time.
   aws iam put-role-policy --role-name ecsTaskExecutionRole --policy-name IlmiSecretsRead \

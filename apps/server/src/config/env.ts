@@ -30,7 +30,12 @@ const EnvSchema = z.object({
    * which is the whole reason it was chosen, and it is the key that actually
    * exists in this account.
    */
-  LLM_PROVIDER: z.enum(["openrouter", "anthropic"]).default("openrouter"),
+  /**
+   * Accepted only as `openrouter`, the one provider since Claude was removed
+   * (adr-027). Kept as a field because live task definitions set it, and a
+   * value of `anthropic` should refuse to boot rather than be ignored.
+   */
+  LLM_PROVIDER: z.literal("openrouter").default("openrouter"),
   OPENROUTER_API_KEY: z.string().min(1).optional(),
   /**
    * Embedding model for queries.
@@ -74,9 +79,11 @@ const EnvSchema = z.object({
    * it, and saying so is a correct answer.
    */
   /**
-   * OpenRouter model id per job, replacing the Claude default (adr-018).
-   * Unset keeps the default. A failing override falls back to the default
-   * for that call and logs a warning, so a typo degrades rather than breaks.
+   * OpenRouter model id per job, replacing its default in `JOB_CONFIG`
+   * (adr-018). Unset keeps the default. A failing model falls back to the
+   * job's open fallback model for that call and logs a warning, so a typo
+   * degrades rather than breaks. Written by the deploy from
+   * infra/ecs/models.json (adr-019).
    *
    *   MODEL_ROUTE       the router: chat / general / evidence, as JSON
    *   MODEL_QUICK       small-talk replies and the no-evidence reply
@@ -100,17 +107,6 @@ const EnvSchema = z.object({
   RERANK_PROVIDER: z.enum(["none", "openrouter"]).default("none"),
   /** Overridable so a cheaper or self-hosted model can be tried without a deploy. */
   RERANK_MODEL: z.string().min(1).optional(),
-  /**
-   * Only for `LLM_PROVIDER=anthropic`, which nothing uses.
-   *
-   * This was required unconditionally while `container.ts` constructed an
-   * Anthropic client eagerly. It does not any more — the client comes from
-   * `createModelClient`, which builds whichever provider is selected — so the
-   * requirement outlived its reason and cost two services their boot: ECS
-   * reported `did not contain json key ANTHROPIC_API_KEY` and the task never
-   * started, for a key no code path would have read.
-   */
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
 
   /**
    * Directory holding the built browser client, served from this origin.
@@ -221,8 +217,7 @@ const EnvSchema = z.object({
  * `OPENROUTER_API_KEY` is optional in the schema and required in the type.
  *
  * Deliberate: Zod reports a missing field as one line in a list of issues,
- * whereas `assertProviderKey` explains *why* this key is needed even when the
- * Anthropic provider is selected. So the schema stays permissive to keep the
+ * whereas `assertProviderKey` explains *why* this key is needed. So the schema stays permissive to keep the
  * better message, and `loadEnv` — which cannot return without passing that
  * check — narrows the type for every consumer. Without this, `container.ts`
  * needed a non-null assertion, and an assertion is exactly the thing that
@@ -241,27 +236,11 @@ export type Env = Omit<z.infer<typeof EnvSchema>, "OPENROUTER_API_KEY"> & {
  * provider port was written and tested and nothing used it, so
  * `OPENROUTER_API_KEY` was present in the secret and read by nothing.
  */
-function assertProviderKey(env: {
-  LLM_PROVIDER: string;
-  OPENROUTER_API_KEY?: string | undefined;
-  ANTHROPIC_API_KEY?: string | undefined;
-}): void {
-  if (env.LLM_PROVIDER === "anthropic" && !env.ANTHROPIC_API_KEY) {
-    throw new ConfigError(
-      "LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY. Set it, or leave " +
-        "LLM_PROVIDER at its default of openrouter.",
-    );
-  }
-
-  // Unconditional, and not only for the model path: embeddings have exactly
-  // one adapter and it is OpenRouter. Selecting the Anthropic provider does
-  // not remove the need for this key — it would leave the embedder holding
-  // `undefined`, which fails on the first question rather than at boot. The
-  // enrichment worker already states this; the server was relying on a
-  // non-null assertion in `container.ts` instead.
+function assertProviderKey(env: { OPENROUTER_API_KEY?: string | undefined }): void {
+  // Every model call and every embedding goes through OpenRouter.
   if (!env.OPENROUTER_API_KEY) {
     throw new ConfigError(
-      "OPENROUTER_API_KEY is required regardless of LLM_PROVIDER — it serves " +
+      "OPENROUTER_API_KEY is required — it serves every model call and the " +
         "embeddings, which have no other adapter.",
     );
   }

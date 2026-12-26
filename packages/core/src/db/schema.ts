@@ -382,7 +382,7 @@ export const hadithNarrators = pgTable(
 );
 
 /**
- * The question bank (adr-021): what Muslims ask on other platforms, grouped
+ * The question bank (adr-023): what Muslims ask on other platforms, grouped
  * into clusters of the same question and ranked. Other people's questions,
  * never sources — nothing in retrieval reads these, and no answer may cite
  * them. Rebuilt by re-running the harvest, so as disposable as the rest.

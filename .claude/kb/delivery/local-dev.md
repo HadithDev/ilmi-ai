@@ -1,6 +1,6 @@
 ---
 title: Running it locally
-updated: 2026-11-18
+updated: 2026-12-26
 ---
 
 # Local development
@@ -27,8 +27,7 @@ only to touch a store.
 |---|---|---|
 | `NEO4J_URI` · `NEO4J_USER` · `NEO4J_PASSWORD` | anything touching the corpus | `bolt://localhost:7687` locally |
 | `DATABASE_URL` | conversations | `postgres://ilmi:…@localhost:5433/ilmi` |
-| `ANTHROPIC_API_KEY` | **boot, always** | Required by config and never used by the ingest worker. See [[adr-008-provider-port]] |
-| `OPENROUTER_API_KEY` | chat + embeddings | **Nothing reads it yet.** Phase A3 |
+| `OPENROUTER_API_KEY` | chat + embeddings | The only model key ([[adr-027-open-models-only]]) |
 | `QUEUE_DRIVER` | ingest | `sqs` (default) or `bullmq` for local iteration without an emulator |
 | `SQS_QUEUE_URL` | ingest when driver is sqs | Boot fails loudly without it — deliberate |
 | `UPSTREAM_DATABASE_URL` | the bootstrap seeder only | Read-only connection to the Hadith Translation database |

@@ -15,8 +15,8 @@ updated: 2026-12-26
 
 Why it is shaped this way: [[adr-017-route-before-retrieving]]. Models named below are the live
 ones from `infra/ecs/models.json` ([[adr-019-glm-writer-and-models-in-repo]]); any step falls back
-once to its Claude default (Haiku 4.5, or Opus 5.5 for the writer) on an error other than HTTP 402
-([[adr-018-open-models-per-job]]). See "Models per step" below.
+once to its own open fallback model on an error other than HTTP 402
+([[adr-027-open-models-only]]). No Claude model is used anywhere. See "Models per step" below.
 
 ```
 message + last 6 turns loaded (router and writer each read the last 4, clipped)
@@ -28,7 +28,7 @@ route = general   the writer (`generation`: GLM 5.4) under GENERAL_RULES. No sea
 route = evidence  search standalone question + up to 3 phrasings in parallel
                   → merge round-robin (scores from different queries are not comparable)
                   → judge sufficiency (`reflection`: DeepSeek V4.1 Flash)
-                  → write (`generation`: GLM 5.4) → quote check → validate citations
+                  → write (`generation`: GLM 5.4) → quote check (rewrite: Kimi K3.1 Pro) → validate citations
                   sufficiency `none` → citations dropped, short no-evidence reply
 ```
 
@@ -81,7 +81,10 @@ route = evidence  search standalone question + up to 3 phrasings in parallel
    any language, is dropped.
 6. **Rerank.** The code default is `RERANK_PROVIDER=none`, but the server task template
    (`infra/ecs/ilmi-server.json`) sets `openrouter`, so production should rerank (inferred from the template, not read live) with
-   `cohere/rerank-5-fast` (`RERANK_MODEL` overrides). Deploys copy the live task definition, so it,
+   `qwen/qwen3-reranker-8b` (open-weight, $0.20 per M, about $0.0016 a query at 20 candidates;
+   `RERANK_MODEL` overrides, and `cohere/rerank-5-fast` there reverts to the previous one,
+   [[adr-027-open-models-only]]). Nothing thresholds on the scores; they only order. Quality against
+   Cohere is unmeasured. Deploys copy the live task definition, so it,
    not the template, is authoritative. A failed rerank keeps the
    fused order; unscored candidates stay behind scored ones. Urdu reranking is unvalidated.
 7. **Take the top `limit`** (5 concise, 10 detailed).
@@ -92,38 +95,36 @@ kitab and narrator hops through the expander), and **no Qur'an or tafsir** vecto
 
 ## Models per step
 
-Why: [[adr-018-open-models-per-job]] (per-job models, Claude fallback) and
-[[adr-019-glm-writer-and-models-in-repo]] (the switch). Each job has a Claude default and an
-OpenRouter override. **The source of truth for what is live is `infra/ecs/models.json`**, applied to
-the `ilmi-server` task definition at every deploy; the table below is a copy and can lag it.
-As of 2026-12-13 the file sets all four jobs:
+Why: [[adr-018-open-models-per-job]] (per-job models), [[adr-019-glm-writer-and-models-in-repo]]
+(the writer) and [[adr-027-open-models-only]] (open models only). Each job has a default and a
+fallback in `JOB_CONFIG` (`packages/core/src/llm/models.ts`), both open-weight and from different
+vendors. **What is live is `infra/ecs/models.json`**, applied to the `ilmi-server` task definition at
+every deploy; it wins over the defaults, and today equals them. The table is a copy and can lag.
 
-| Job | Live model (from `models.json`) | Claude default, the fallback |
-|---|---|---|
-| `route` | `z-ai/glm-5.3-flash` | Haiku 4.5 |
-| `quick` | `z-ai/glm-5.3-flash` | Haiku 4.5 |
-| `reflection` | `deepseek/deepseek-v4.1-flash` | Haiku 4.5 |
-| `generation` | `z-ai/glm-5.4` | Opus 5.5 |
+| Job | Default (and live, for the four in `models.json`) | Fallback | Env override | What it does |
+|---|---|---|---|---|
+| `route` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | `MODEL_ROUTE` | Picks chat / general / evidence, rewrites the question, sets depth. Structured output |
+| `quick` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
+| `reflection` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | `MODEL_REFLECTION` | The sufficiency judge and the search planner |
+| `generation` | `z-ai/glm-5.4` | `moonshotai/kimi-k3.1-pro` | `MODEL_GENERATION` | The answer writer, evidence and general; the fallback also does the quote-check rewrite |
+| `enrichment` | `deepseek/deepseek-v4.1-flash` | `z-ai/glm-5.3-flash` | none | The `apps/enrich` worker. On hold; untested on the schema ([[enrichment]]) |
+| `query_transform` | `z-ai/glm-5.3-flash` | `deepseek/deepseek-v4.1-flash` | none | Not built |
 
-An empty string in the file removes the variable and puts that step back on its Claude default.
+Embeddings are `baai/bge-m3`; the reranker is above.
 
-| Job | Claude default | Env override | What it does |
-|---|---|---|---|
-| `route` | Haiku 4.5 | `MODEL_ROUTE` | Picks chat / general / evidence, rewrites the question, sets depth. Structured output, so an override is sent `require_parameters` |
-| `quick` | Haiku 4.5 | `MODEL_QUICK` | Small-talk replies and the short no-evidence reply |
-| `reflection` | Haiku 4.5 | `MODEL_REFLECTION` | The sufficiency judge and the search planner |
-| `generation` | Opus 5.5 | `MODEL_GENERATION` | The answer writer, evidence and general |
-
-- Unset means the default. An override that fails (any error except HTTP 402) is retried once on the
-  job's Claude default and logged as a warning, "model override failed, using default". Streams fall
-  back only before the first byte.
-- For an override, `reasoning: {enabled: false}` is sent when the agent asks for no thinking
-  (concise), because open hybrid models think by default.
-- Open-model answers get the quotation check ([[guardrails]]). It runs on every evidence answer, not
-  only overridden ones.
-- Open-model quality was compared once, on 30 questions read by hand, not against a gold set; Urdu
-  and Arabic were judged on a few of them ([[known-issues]]). Report:
-  `eval/reports/2026-12-12-model-comparison.md`.
+- An empty string in `models.json` removes the variable and puts that step back on its default.
+- A model that fails (any error except HTTP 402) is retried once on the job's fallback and logged as
+  a warning, "model failed, using fallback". Streams fall back only before the first byte.
+- `reasoning` is sent on every call, because open models otherwise think at high or max effort. Asked
+  for none, a model that cannot stop (GLM 5.4, GLM 5.3 Flash) gets low effort and 2,000 extra tokens.
+  Asking GLM for none is refused outright, which put Opus behind every concise answer until
+  2026-12-26. `provider: {require_parameters: true}` is sent with a schema.
+- The quotation check ([[guardrails]]) runs on every evidence answer.
+- The one comparison (30 questions, read by hand) is **invalid for GLM 5.4**: Opus wrote 19 of its 23
+  answers ([[adr-027-open-models-only]]). The fallbacks and the new reranker are unmeasured
+  ([[known-issues]]). Report: `eval/reports/2026-12-12-model-comparison.md`.
+- A comparison of newer models (Kimi K3.2 Flash, DeepSeek V4.1 Flash 1214, Mistral 5 Flash) against
+  the live setup is **planned**, not run ([[adr-027-open-models-only]]).
 - **Comparing models** is a manual workflow, `.github/workflows/compare-models.yml` running
   `apps/server/src/ops/compare-models.ts`, started by `workflow_dispatch` or by a merge to `main`
   that changes `.github/compare-request.json`. How to run it: [[runbooks]].

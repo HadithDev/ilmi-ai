@@ -1,6 +1,6 @@
 /**
  * One harvest: collect from every source, upsert, embed, cluster, rank, store.
- * See adr-021 and .claude/kb/domain/question-bank.md.
+ * See adr-023 and .claude/kb/domain/question-bank.md.
  */
 
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";

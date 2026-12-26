@@ -5,16 +5,19 @@
  * costs no new vendor, no new credential and no new failure mode: the same key
  * that serves chat and embeddings serves this.
  *
- * Default model is `cohere/rerank-5-fast`:
- *   - ~$0.02 per million tokens, about $0.00016 a query at twenty candidates.
- *     Roughly sixty times cheaper than asking a small chat model to score the
- *     same twenty, and an order of magnitude faster.
- *   - Explicitly lists **Arabic and Urdu** among supported languages, which
- *     most rerankers do not. Urdu in particular is absent from every published
- *     reranking benchmark found, so vendor support is the only evidence there
- *     is — treat Urdu reranking as unvalidated rather than proven.
- *   - Returns calibrated relevance, which is what makes abstention possible.
- *     See the note in types.ts about why that is not a detail.
+ * Default model is `qwen/qwen3-reranker-8b`, open-weight (adr-027):
+ *   - The owner asked on 2026-12-26 for open models everywhere in Ilmi. The
+ *     previous default, `cohere/rerank-5-fast`, is closed. Set `RERANK_MODEL`
+ *     to go back to it.
+ *   - ~$0.20 per million tokens, about $0.0016 a query at twenty candidates:
+ *     ten times Cohere's price and still a rounding error beside one answer.
+ *   - Qwen3 models are trained on 100+ languages including Arabic and Urdu.
+ *     Urdu is absent from every published reranking benchmark found, so treat
+ *     Urdu reranking as unvalidated, as it was with Cohere.
+ *   - Scores are the model's probability that a passage answers the query, in
+ *     [0,1]. Nothing thresholds on them today (ordering only); anything that
+ *     starts to must be calibrated against this model, not Cohere's numbers.
+ *     See the note in types.ts.
  *
  * `baai/bge-reranker-v2-m3` would pair symmetrically with our `baai/bge-m3`
  * embeddings and posts the best published Arabic reranking numbers, but is not
@@ -36,7 +39,7 @@ export interface OpenRouterRerankConfig {
   appName?: string | undefined;
 }
 
-export const DEFAULT_RERANK_MODEL = "cohere/rerank-5-fast";
+export const DEFAULT_RERANK_MODEL = "qwen/qwen3-reranker-8b";
 
 /**
  * Candidate text sent to the reranker, capped.

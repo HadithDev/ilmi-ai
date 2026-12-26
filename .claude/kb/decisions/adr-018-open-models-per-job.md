@@ -1,7 +1,7 @@
 ---
 title: "ADR-018: Choose the model per job, and move toward open models behind a comparison"
-updated: 2026-12-12
-status: accepted
+updated: 2026-12-26
+status: accepted · Claude fallback superseded by ADR-027
 ---
 
 # ADR-018 — A model per job, open models behind a measured comparison

@@ -78,11 +78,15 @@ export async function enrichHadith(
   llm: LlmClient,
   input: EnrichmentInput,
 ): Promise<EnrichResult> {
+  // Recorded with the output, so it has to be the model that answered, which
+  // after a fallback is not the configured one.
+  let model: string = JOB_CONFIG.enrichment.model;
   const raw = await llm.complete({
     job: "enrichment",
     system: ENRICHMENT_SYSTEM,
     messages: [{ role: "user", content: enrichmentUserMessage(input) }],
     responseSchema: { name: "enrichment", schema: ENRICHMENT_JSON_SCHEMA },
+    onModel: (m) => { model = m; },
   });
 
   // The id is ours, not the model's — see ENRICHMENT_JSON_SCHEMA.
@@ -104,7 +108,7 @@ export async function enrichHadith(
     stored: {
       output,
       enrichmentVersion: ENRICHMENT_VERSION,
-      model: JOB_CONFIG.enrichment.model,
+      model,
       // Stamped by the caller rather than here: 'new Date()' is unavailable in
       // some execution contexts and a fixed clock makes this testable.
       producedAt: new Date().toISOString(),

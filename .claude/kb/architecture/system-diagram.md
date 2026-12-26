@@ -1,6 +1,6 @@
 ---
 title: High-level system diagram
-updated: 2026-12-13
+updated: 2026-12-26
 ---
 
 # High-level system diagram
@@ -54,6 +54,9 @@ flowchart TB
   classDef notbuilt stroke-dasharray: 6 4
   class RECON,SITE notbuilt
 ```
+
+The models named are the live ones. Each has an open fallback from another vendor, the reranker is
+`qwen/qwen3-reranker-8b`, and no Claude model is used ([[adr-027-open-models-only]], [[retrieval]]).
 
 ## What each boundary guarantees
 

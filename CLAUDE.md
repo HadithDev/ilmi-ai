@@ -266,11 +266,10 @@ must be 32 characters.
 a dependency. Traversal — kitab siblings, shared narrators — is a join in `corpus/queries.ts`. See
 `adr-012`. Do not reintroduce a graph without superseding that ADR.
 
-**One model key, and it is OpenRouter's.** It serves chat and embeddings alike, and embeddings have
-no second adapter, so `loadEnv` requires it whatever `LLM_PROVIDER` says. `ANTHROPIC_API_KEY` is
-optional and read only when `LLM_PROVIDER=anthropic`, which nothing sets. Do not reintroduce it as
-a requirement: it was required unconditionally for weeks after the eager Anthropic client went
-away, and the bill came due as two services that would not start over a key no code path read.
+**One provider, one model key: OpenRouter's.** It serves chat, embeddings and reranking, and
+`loadEnv` requires the key. **Open models only** (`adr-027`): every job's default and fallback is
+open-weight, and no Claude model is used. There is no Anthropic key, provider or SDK;
+`LLM_PROVIDER` accepts only `openrouter`.
 
 **Before changing retrieval, run the eval.** A retrieval change that is not measured against the
 gold set is a guess — recall can regress silently while every test passes. Note that the gold set

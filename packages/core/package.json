@@ -16,7 +16,6 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.120.0",
     "@ilmi/contracts": "workspace:*",
     "drizzle-orm": "^0.45.2",
     "postgres": "^3.4.9",
