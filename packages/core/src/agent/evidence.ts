@@ -122,9 +122,16 @@ export async function gatherEvidence(
       if (sufficiency === "none") sufficiency = "partial";
       break;
     }
+    const alreadyHeld = direct.length + related.length > 0;
     direct.push(...verdict.direct);
     related.push(...verdict.related);
-    sufficiency = verdict.sufficiency;
+    // A later round's "none" is about the new ones only. Taking it as the
+    // whole answer's verdict threw away ten accepted hadith on the virtue of
+    // Friday prayer and told the reader we had nothing (2026-12-26).
+    sufficiency =
+      verdict.sufficiency === "none" && (alreadyHeld || verdict.direct.length > 0)
+        ? "partial"
+        : verdict.sufficiency;
     if (direct.length === 0 && sufficiency === "sufficient") sufficiency = "partial";
     if (direct.length === 0 && related.length === 0) sufficiency = "none";
 

@@ -85,6 +85,7 @@ does not serve the current phase does not go in.
 | [[adr-026-tafsir-import-append-only]] | Tafsir is imported append-only from a committed manifest of QUL links, checked by md5, one verified transaction per edition |
 | [[adr-027-open-models-only]] | No Claude anywhere: open default and open fallback for every job, OpenRouter the only provider |
 | [[adr-028-plan-search-read]] | Plan, search by meaning and word, rank once, read each hadith, look again; why no graph |
+| [[adr-029-deepseek-backs-the-writer]] | GLM 5.4 writes, DeepSeek V4 Pro backs it, a rewrite must be better to replace |
 
 ## Related
 

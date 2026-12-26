@@ -48,12 +48,13 @@ were expected to paraphrase inside quotation marks more than Claude did
 ([[adr-019-glm-writer-and-models-in-repo]]), so this
 is checked mechanically, on **evidence answers only**:
 
-- Every quoted passage of **4 or more words** (`"..."` curly, `«...»`, straight) is compared against
+- Every quoted passage of **4 or more words** (curly in either direction, `«...»`, straight) is compared against
   the retrieved source texts after normalisation (diacritics, tatweel and punctuation stripped).
   A quote with an elision (`...`) is checked piece by piece.
 - If any quote is not in the sources, the answer is **rewritten once on the writer's fallback**
-  (`useFallback`: Kimi K3.1 Pro, [[adr-027-open-models-only]]), not on the model that wrote the
-  quote. If that call itself errors, there is no third model and the answer fails. If the rewrite still fails the check, it is **kept and logged**, not dropped:
+  (`useFallback`: DeepSeek V4 Pro, [[adr-029-deepseek-backs-the-writer]]), told which quotes were
+  wrong. The rewrite replaces the answer **only if it has fewer bad quotes**; if it errors, the answer
+  stands. If what is kept still fails the check, it is logged and the reader is told, not refused:
   the answer still carries validated citations, and a refusal here would punish a good answer for
   one loose quote. That is a choice, and it means the check is not a hard gate.
 - In streaming, the prose has already gone out; the corrected answer replaces it in the `done` event.

@@ -17,12 +17,13 @@
  * Prices per million tokens in/out, OpenRouter catalogue 2026-12-26.
  */
 export const MODELS = {
-  /** Writer. Chosen over DeepSeek V4 Pro and Kimi K3.1 Pro for keeping the
-   *  answer's careful shape in English, Urdu and Arabic (adr-019). $1.40/$4.40. */
+  /** Writer. Compared again on 2026-12-26 with every answer its own:
+   *  half the cost of Kimi K3.1 Pro and faster (adr-029). $1.40/$4.40. */
   GLM_5_4: "z-ai/glm-5.4",
-  /** Second writer, used only when GLM 5.4 fails. Tested in the same
-   *  comparison; another vendor, so one provider's outage is not both. $0.30/$8.00. */
-  KIMI_K3_1_PRO: "moonshotai/kimi-k3.1-pro",
+  /** Second writer: when GLM 5.4 fails, and for the quote-check rewrite.
+   *  Not Kimi K3.1 Pro: with thinking off it writes its thinking into the
+   *  answer, 3 times in 27 on 2026-12-26 (adr-029). $0.89/$1.51. */
+  DEEPSEEK_V4_PRO: "deepseek/deepseek-v4-pro",
   /** Router and small talk. Strict JSON through OpenRouter. $0.075/$0.25. */
   GLM_5_3_FLASH: "z-ai/glm-5.3-flash",
   /** Relevance judge, search planner, enrichment. $0.05/$0.24. */
@@ -167,7 +168,7 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
    */
   generation: {
     model: MODELS.GLM_5_4,
-    fallback: MODELS.KIMI_K3_1_PRO,
+    fallback: MODELS.DEEPSEEK_V4_PRO,
     maxTokens: 6_000,
     effort: "medium",
     stream: true,

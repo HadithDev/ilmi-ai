@@ -281,6 +281,28 @@ describe("quotation check (adr-018)", () => {
     expect(unverifiedQuotes("the so-called “forgetfulness exception”", src)).toEqual([]);
   });
 
+  it("reads Urdu quotation marks, which open with ” and close with “", () => {
+    const ur = normaliseForQuote("تمہاری ماں، پھر تمہاری ماں، پھر تمہارا باپ اور جو تمہارے قریب ہو");
+    const answer = "آپ نے تین بار فرمایا: ”تمہاری ماں“، اور چوتھی بار فرمایا: ”پھر تمہارا باپ اور جو تمہارے قریب ہو“ [3]۔ ایک اور روایت میں ماں کا ذکر دو بار آیا ہے: ”تمہاری ماں“";
+    expect(unverifiedQuotes(answer, ur)).toEqual([]);
+    expect(unverifiedQuotes("آپ نے فرمایا: ”یہ الفاظ کسی حدیث میں نہیں ہیں“", ur)).toHaveLength(1);
+  });
+
+  it("keeps the first answer when the rewrite quotes no better", async () => {
+    const { llm, calls } = fakeLlm({
+      route: { route: "evidence", depth: "as_asked", standalone: "q" },
+      prose: "It says “this sentence is not in any source at all” [1].",
+    });
+    const once = llm.complete;
+    llm.complete = async (req) =>
+      req.useFallback
+        ? (await once(req), "I need to respond. “This one is not in the sources” and “neither is this other one here”.")
+        : once(req);
+    const res = await createAgent({ llm, library: fakeLibrary().library }).answer(ask("q"), "c");
+    expect(res.answer).toStartWith("It says");
+    expect(String(calls.at(-1)!.messages.at(-1)!.content)).toContain("this sentence is not in any source at all");
+  });
+
   it("rewrites on the fallback model when a quotation is not in the sources", async () => {
     const { llm, calls } = fakeLlm({
       route: { route: "evidence", depth: "as_asked", standalone: "q" },
@@ -312,6 +334,14 @@ describe("looking again", () => {
     expect(res.sufficiency).toBe("sufficient");
     // The second reading knows what the first accepted.
     expect(String(calls.filter((c) => c.job === "reflection")[1]!.messages[0]!.content)).toContain("Already accepted:\n- text 2");
+  });
+
+  it("keeps what it accepted when a second look finds nothing more", async () => {
+    const { llm } = fakeLlm({ route: evidence, read: [accepts([1, 2], { verdict: "partial", ...more }), accepts([], { verdict: "none" })] });
+    const { library } = fakeLibrary(["1", "2"], ["9"]);
+    const res = await createAgent({ llm, library }).answer(ask("q"), "c");
+    expect(cited(res)).toEqual(["1", "2"]);
+    expect(res.sufficiency).toBe("partial");
   });
 
   it("looks again when the first search found nothing useful", async () => {
