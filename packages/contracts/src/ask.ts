@@ -128,9 +128,10 @@ export type AskRequest = z.infer<typeof AskRequest>;
  * │ nobody has scoped would be guessing, and waiting costs nothing.       │
  * └────────────────────────────────────────────────────────────────────────┘
  *
- * Source cards are always visible — never folded behind a disclosure —
+ * Every source is always listed by its reference, in view with the answer —
  * because an answer whose evidence is hidden is indistinguishable from an
- * answer without any.
+ * answer without any. Where the list sits, and whether one text is open at a
+ * time, is the channel's layout.
  *
  * See `.claude/kb/decisions/adr-007-citation-union.md`.
  */

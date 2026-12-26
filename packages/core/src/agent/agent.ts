@@ -135,7 +135,7 @@ export function createAgent(deps: AgentDeps): Agent {
 
     const routing = trail.start(
       "route",
-      "Reading the question",
+      "Reading your question",
       history.length > 0 ? [`Reading it with the last ${Math.min(history.length, 4)} messages of this conversation`] : [],
     );
     const decision = await route(deps.llm, request.question, history, meter, (m) => routing.model(m));
@@ -201,7 +201,7 @@ export function createAgent(deps: AgentDeps): Agent {
     // nothing relevant at all, and a reworded search of the same corpus
     // rarely changes that, while it always costs a planner call.
     if (sufficiency === "partial" && depth === "concise" && deps.expander) {
-      const looking = trail.start("expand", "Looking again for what the first search missed");
+      const looking = trail.start("expand", "Looking for related hadith");
       const second = await deps.expander.expand(
         { question: decision.standalone, language: request.language, limit: budget.evidence },
         hadiths,
@@ -308,7 +308,7 @@ export function createAgent(deps: AgentDeps): Agent {
     const searched = [request.question, ...phrasings];
     const searching = trail.start(
       "search",
-      searched.length === 1 ? "Searching the library" : `Searching the library ${searched.length} ways at once`,
+      "Looking through the hadith library",
       searched.map((q) => `“${q}”`),
     );
 
@@ -325,7 +325,7 @@ export function createAgent(deps: AgentDeps): Agent {
       // surfaces as an error rather than as "no evidence", which would tell
       // the reader the sources are silent when they were never read.
       const failure = results.find((r): r is { ok: false; error: unknown } => !r.ok);
-      searching.fail("The library could not be searched");
+      searching.fail("Could not open the hadith library");
       throw failure?.error ?? new Error("retrieval failed");
     }
 
@@ -333,8 +333,8 @@ export function createAgent(deps: AgentDeps): Agent {
     const failed = results.length - lists.length;
     searching.done(
       hadiths.length === 0
-        ? "No narrations matched"
-        : `Found ${hadiths.length} narration${hadiths.length === 1 ? "" : "s"}`,
+        ? "No matching hadith in our library"
+        : `Found ${hadiths.length} hadith that might help`,
       [
         ...searched.map((q) => `Searched for “${q}”`),
         failed > 0 ? `${failed} of ${results.length} searches failed; answered from the rest` : "",
@@ -349,7 +349,7 @@ export function createAgent(deps: AgentDeps): Agent {
     }));
 
     if (depth === "detailed" && deps.expander) {
-      const looking = trail.start("expand", "Looking for what the first search missed, and following related narrations");
+      const looking = trail.start("expand", "Looking for related hadith");
       const expanded = await deps.expander.expand(
         { question: decision.standalone, language: request.language, limit },
         hadiths,
@@ -379,16 +379,16 @@ export function createAgent(deps: AgentDeps): Agent {
    */
   async function verifyQuotes(p: Plan, prose: string, trail: Trail): Promise<string> {
     if (!p.sourceText) return prose;
-    const checking = trail.start("check", "Checking every quotation against the narrations");
+    const checking = trail.start("check", "Double-checking the quotes");
     const quoted = quotations(prose).length;
     const bad = unverifiedQuotes(prose, p.sourceText);
     if (bad.length === 0) {
       checking.done(
         quoted === 0
-          ? "No direct quotations to check"
+          ? "No quotes to check"
           : quoted === 1
-            ? "The quotation matches the narrations word for word"
-            : `All ${quoted} quotations match the narrations word for word`,
+            ? "The quote matches the hadith word for word"
+            : "Every quote matches the hadith word for word",
         markerNote(prose, p.allowedIds),
       );
       return prose;
@@ -401,15 +401,19 @@ export function createAgent(deps: AgentDeps): Agent {
       onModel: (m) => checking.model(m),
     });
     const still = unverifiedQuotes(rewritten, p.sourceText);
-    const found = `${bad.length} of ${quoted} quotation${quoted === 1 ? "" : "s"} did not match the narrations`;
     if (still.length > 0) {
       console.warn(JSON.stringify({ level: "warn", message: "rewrite still quotes text not in its sources", quotes: still.slice(0, 3) }));
-      checking.done(`${found}; rewrote the answer, and the rewrite still differs in places`, [
+      // Said to the reader, not only logged: this is the one outcome where they
+      // should trust the reference over the prose.
+      checking.done("A quote may not match exactly, so please read the hadith itself", [
         ...bad.map((q) => `Not in the sources: “${q}”`),
         ...markerNote(rewritten, p.allowedIds),
       ]);
     } else {
-      checking.done(`${found}; rewrote the answer and it now quotes them exactly`, [
+      checking.done(
+        bad.length === 1
+          ? "Fixed a quote so it matches the hadith exactly"
+          : `Fixed ${bad.length} quotes so they match the hadith exactly`, [
         ...bad.map((q) => `Not in the sources: “${q}”`),
         ...markerNote(rewritten, p.allowedIds),
       ]);
@@ -463,10 +467,10 @@ export function createAgent(deps: AgentDeps): Agent {
       try {
         prose = await deps.llm.complete(writing.request);
       } catch (error) {
-        writing.step.fail("Writing the answer failed");
+        writing.step.fail("Could not finish writing the answer");
         throw error;
       }
-      writing.step.done(wroteTitle(prose));
+      writing.step.done(wroteTitle(p));
       const checked = await verifyQuotes(p, prose, trail);
       return respond(request, conversationId, p, checked, meter.total, trail);
     },
@@ -503,11 +507,11 @@ export function createAgent(deps: AgentDeps): Agent {
           yield { type: "delta", text: delta };
         }
       } catch (error) {
-        writing.step.fail("Writing the answer failed");
+        writing.step.fail("Could not finish writing the answer");
         yield* live.flush();
         throw error;
       }
-      writing.step.done(wroteTitle(prose));
+      writing.step.done(wroteTitle(p));
       yield* live.flush();
 
       // Validated AFTER streaming, which is the honest trade: a reader may
@@ -548,30 +552,31 @@ function unsourced(routeName: "chat" | "general", depth: AnswerDepth) {
  *
  * Every title below is chosen by an outcome the code just observed. None is
  * shown unless the step it describes ran. See adr-020.
+ *
+ * Written for someone who asked a question, not for someone who knows how this
+ * is built: no "evidence", "narrations", "sources" or "judge", and no count
+ * that only means something to us. See adr-025.
  * ────────────────────────────────────────────────────────────────────────── */
 
 function routeTitle(d: RouteDecision): string {
-  if (d.fellBack) return "Could not classify the message, so treating it as a question for the sources";
+  if (d.fellBack) return "Not sure what kind of question this is, so checking the hadith";
   switch (d.route) {
     case "chat":
-      return "Small talk or a question about Ilmi, so no search is needed";
+      return "No need to search for this one";
     case "general":
-      return "Needs no religious evidence, so answering from general knowledge, labelled as such";
+      return "A general question, so this answer is not from hadith";
     case "evidence":
-      return "Needs evidence from the verified library";
+      return "This one needs an answer from hadith";
   }
 }
 
 function writeTitle(p: Plan): string {
-  if (p.route === "chat") return "Replying";
-  if (p.route === "general") return `Writing a ${p.depth} general answer`;
-  if (p.sourceCount === 0) return "Writing a short note that the library does not cover this";
-  return `Writing a ${p.depth} answer from ${p.sourceCount} narration${p.sourceCount === 1 ? "" : "s"}`;
+  if (p.route === "evidence" && p.sourceCount === 0) return "Our library does not cover this, so saying so";
+  return p.route === "chat" ? "Writing a reply" : "Writing your answer";
 }
 
-function wroteTitle(prose: string): string {
-  const words = prose.trim().split(/\s+/).filter(Boolean).length;
-  return `Wrote ${words} word${words === 1 ? "" : "s"}`;
+function wroteTitle(p: Plan): string {
+  return p.route === "chat" ? "Reply written" : "Answer written";
 }
 
 /** A search hit as the reader would look it up. */
@@ -592,11 +597,11 @@ function closeExpandStep(
   const links = steps.length - searches.length;
   step.done(
     added.length === 0
-      ? "Nothing new turned up"
-      : `Added ${added.length} more narration${added.length === 1 ? "" : "s"}`,
+      ? "No others found"
+      : `Found ${added.length} more`,
     [
       ...searches.map((s) => `Searched again for “${s.edge.slice("search:".length)}” (${s.to})`),
-      links > 0 ? `Followed ${links} link${links === 1 ? "" : "s"} between related narrations` : "",
+      links > 0 ? `Followed ${links} link${links === 1 ? "" : "s"} between related hadith` : "",
       ...added.map(describeHit),
     ],
   );
@@ -624,19 +629,17 @@ async function judgeStep(
 ): Promise<Sufficiency> {
   // No narrations, no judgement: the search step has already said so.
   if (hadiths.length === 0) return "none";
-  const step = trail.start(
-    "judge",
-    `Checking whether ${hadiths.length === 1 ? "this narration answers" : `these ${hadiths.length} narrations answer`} the question`,
-  );
+  const one = hadiths.length === 1;
+  const step = trail.start("judge", `Checking if ${one ? "it answers" : "they answer"} your question`);
   const result = await judge(llm, question, hadiths, sources, meter, (m) => step.model(m));
   if (result.failed) {
-    step.fail("Could not judge the evidence, so treating it as only a partial answer");
+    step.fail("Could not be sure they answer it, so treating this as a partial answer");
     return result.verdict;
   }
   const title = {
-    sufficient: "They answer the question directly",
-    partial: "They only partly answer the question",
-    none: "None of them address the question",
+    sufficient: one ? "It answers your question" : "They answer your question",
+    partial: one ? "It answers part of your question" : "They answer part of your question",
+    none: one ? "It does not answer your question" : "None of them answer your question",
   }[result.verdict];
   step.done(title, [result.reason]);
   return result.verdict;

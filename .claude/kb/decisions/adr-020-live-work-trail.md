@@ -6,6 +6,9 @@ status: accepted
 
 # ADR-020 — The live work trail
 
+> The wording of the titles, and whether a channel shows the model id, are now
+> [[adr-025-step-titles-for-readers]] (2026-12-26). The rest stands.
+
 ## Context
 
 The operator (Ahmad) asked on 2026-12-13 for the answer screens in Ilmi and Muslim Tube to show

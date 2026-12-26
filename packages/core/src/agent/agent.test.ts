@@ -348,8 +348,8 @@ describe("work trail (adr-020)", () => {
     expect(byKind.route!.detail).toContain("Asks what the hadith say about an act while fasting.");
     expect(byKind.search!.detail).toContain("Searched for “forgetfulness while fasting”");
     expect(byKind.search!.detail).toContain("Sahih Bukhari 1");
-    expect(byKind.search!.title).toBe("Found 2 narrations");
-    expect(byKind.judge!.title).toBe("They only partly answer the question");
+    expect(byKind.search!.title).toBe("Found 2 hadith that might help");
+    expect(byKind.judge!.title).toBe("They answer part of your question");
     expect(byKind.judge!.detail).toEqual(["[1] mentions fasting but not mistakes."]);
     expect(res.trail.every((s) => s.state !== "running")).toBe(true);
   });
@@ -378,7 +378,7 @@ describe("work trail (adr-020)", () => {
   it("says when the router failed instead of presenting the default as a decision", async () => {
     const { llm } = fakeLlm({ route: "", routeThrows: true });
     const res = await createAgent({ llm, retriever: fakeRetriever().retriever }).answer(ask("q"), "c");
-    expect(res.trail[0]!.title).toContain("Could not classify");
+    expect(res.trail[0]!.title).toContain("Not sure what kind of question");
   });
 
   it("shows no search or judge step for small talk", async () => {
