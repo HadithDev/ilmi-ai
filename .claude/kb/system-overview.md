@@ -1,6 +1,6 @@
 ---
 title: System overview — read this first
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # System overview
@@ -28,7 +28,7 @@ the same evidence** — never by keeping two versions of the truth.
 |---|---|---|---|
 | 1 | **Hadith** | Hadith Translation system | 6 books · 33,334 hadith · 97,282 translations · 22,127 enriched (measured 2026-12-12) · current focus |
 | 2 | **Qur'an** | Hadith Translation system | 6,236 verses, complete, with en + ur |
-| 3 | **Tafsir** | **Ilmi itself** — imported here from QUL and from Hadith Translation's 15 editions ([[adr-024-tafsir-lives-in-ilmi]]) | **none held today** (lost with Neo4j, [[adr-012-retire-the-graph]]); not built |
+| 3 | **Tafsir** | **Ilmi itself** — imported here from QUL and from Hadith Translation's 15 editions ([[adr-024-tafsir-lives-in-ilmi]]) | **107 QUL editions, 462,363 sections** in Postgres ([[tafsir]]); not searched yet. The earlier 15 went with Neo4j ([[adr-012-retire-the-graph]]) |
 | 4 | **Books** | not yet sourced | thousands, eventually. **Not started.** |
 
 **Do not build anything that assumes hadith is the only corpus.** See

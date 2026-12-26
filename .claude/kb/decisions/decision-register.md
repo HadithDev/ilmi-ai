@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Decision register
@@ -34,6 +34,7 @@ advocacy, not a decision record.
 | **Hadith Translation owns the source corpus and every new one; Ilmi holds derived data only; Muslim Tube keeps its own data** | The Qur'an exists twice (Hadith Translation, and Muslim Tube's own seeders); books, QUL and the question bank had no agreed home. Chosen 2026-12-13, settled 2026-12-17 with Muslim Tube's data left untouched | Importing a dataset straight into Ilmi (QUL included); speed for new corpora; a single Qur'an; Ilmi as the one API apps read from; one merged database | [[adr-022-one-writer-per-data-kind]] |
 | **The question bank lives in Ilmi's database, not Hadith Translation's** | The operator asked on 2026-12-17 to keep the harvested questions "in a new table in ilmi", minutes after ADR-022 named Hadith Translation as their home. They are other people's questions, never cited, rebuilt from the sources each run | One home for collected data (ADR-022); "Ilmi imports nothing from a third party" without exception; stored vectors and incremental runs; Reddit, Quora and Ilmi's own logs as sources | [[adr-023-question-bank-in-ilmi]] |
 | **Tafsir lives in Ilmi's database; QUL's tafsir is imported here; Muslim Tube takes tafsir from Ilmi** | The operator corrected ADR-022 on 2026-12-17: hadith needs Hadith Translation's correction, checking and media; tafsir needs none of it and exists to derive Ilmi's answers. Supersedes ADR-022's tafsir part. Not built | A corpus Ilmi can replay from an upstream system (raw files become the upstream); one home for source text; licence certainty (QUL tafsirs unconfirmed); Muslim Tube tafsir independent of Ilmi's uptime | [[adr-024-tafsir-lives-in-ilmi]] |
+| **Tafsir is imported append-only from a committed manifest of QUL's public links, keyed by md5; each edition in one verified transaction** | The operator asked on 2026-12-26 to import QUL's tafsir with a log and no loss. Ilmi has no bucket, QUL's CDN links are public, QUL re-exports silently (Ibn Kathir English, 2026-12-17), and some files disagree with themselves | Replay independent of QUL's CDN (raw files not in AWS yet); disk, as re-exports keep both versions; automatic pickup of QUL fixes; cleaned text; author attribution (QUL ships none) | [[adr-026-tafsir-import-append-only]] |
 
 ## Open questions, not yet decided
 

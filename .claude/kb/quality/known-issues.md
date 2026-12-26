@@ -1,6 +1,6 @@
 ---
 title: Known issues
-updated: 2026-12-17
+updated: 2026-12-26
 ---
 
 # Known issues
@@ -34,11 +34,17 @@ visibly in their own wording. For fiqh across four madhahib, mostly they will no
 
 ### QUL tafsir licences are unconfirmed
 
-[[adr-024-tafsir-lives-in-ilmi]] imports QUL's tafsir into Ilmi. Every one of 40 key QUL resources
-sampled on 2026-12-12 was marked "Licence not yet confirmed", which QUL treats as all rights
-reserved. Importing for internal derivation and quoting sections in public answers are different
+[[adr-024-tafsir-lives-in-ilmi]] imports QUL's tafsir into Ilmi, and since 2026-12-26 it does
+([[tafsir]]). Every one of the 108 tafsirs measured on 2026-12-14 was marked "Licence not yet
+confirmed", which QUL treats as all rights reserved; every edition is stored `licence_state:
+unconfirmed`. Importing for internal derivation and quoting sections in public answers are different
 questions. **Do:** confirm each edition's licence with its publisher before it is served. High
 because it blocks serving, not importing.
+
+### Tafsir sections cannot name their scholar
+QUL ships an edition name but no author, so `tafsir_editions.author` is NULL for all 108. Rule 4
+needs the mufassir named, and an edition title ("Mokhtasar", "Al-Muyassar") does not do it. **Do:**
+fill `author` per edition by hand before any tafsir is served. High because it blocks serving.
 
 ### The gold set scores 1.000 over nothing
 Four placeholder entries with empty expectation lists, and `recallAtK` **rewards** an empty `must`.
@@ -325,9 +331,19 @@ never loaded; `Narratordetails` lacks the external-identity columns. The cheapes
 differentiator available. Phase B4.
 
 ### Tafsir is unreviewed
-All 93,153 sections are `reviewState: imported`, bulk-loaded 2026-02-01. There is no review path for
-tafsir upstream at all. Honest today because the state travels with every section; a problem the
+All 462,363 QUL sections are `review_state: imported` (2026-12-26). There is no review path for
+tafsir at all. Honest today because the state travels with every section; a problem the
 moment anyone wants to claim one was checked.
+
+### Tafsir replay depends on QUL's CDN
+[[adr-026-tafsir-import-append-only]] imports from `static-cdn.tarteel.ai` links, checked by md5.
+If QUL removes a file, that edition cannot be rebuilt from this repo. A copy of all 108 files sits
+in the operator's project files, outside AWS. **Do:** put them in an Ilmi bucket and point the
+manifest at it, as ADR-024 intended.
+
+### One QUL "tafsir" is grammar trees, not commentary
+`ayah-dependency-graphs` (`qul:563`) is i'rab parse trees as SVG, 65 MB of markup. It is imported
+as published. **Do:** leave it out when tafsir is vectorised, or it crowds out real commentary.
 
 ## Low
 

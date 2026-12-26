@@ -1,7 +1,7 @@
 ---
 title: "ADR-024: Tafsir lives in Ilmi's database"
-updated: 2026-12-17
-status: accepted · not built
+updated: 2026-12-26
+status: accepted · partly built
 ---
 
 # ADR-024 — Tafsir lives in Ilmi's database
@@ -50,7 +50,11 @@ it ([[adr-012-retire-the-graph]]); `tafsir.published` is dead-lettered by `apps/
 - **Muslim Tube availability.** Tafsir in Muslim Tube, if it is ever served from here, goes down
   when Ilmi does, on the same single node.
 
-### Not built
+### Built, and not built
 
-The tafsir table and projection, the QUL importer, the one-off copy of the 15 editions, retrieval
-over tafsir, and any endpoint Muslim Tube could read. Phase C territory on the [[roadmap]].
+**Built (2026-12-26):** the tafsir tables and the QUL importer, [[adr-026-tafsir-import-append-only]]
+and [[tafsir]]. Raw files are **not** in object storage yet: the import replays from QUL's public
+links, checked against recorded md5s.
+
+**Not built:** the one-off copy of Hadith Translation's 15 editions, retrieval over tafsir, and any
+endpoint Muslim Tube could read. Phase C territory on the [[roadmap]].
