@@ -93,10 +93,10 @@ image, or it switches on a code path that is not there.
 `git clean` loses the bridge. **Not ours to commit** — another agent owns that tree.
 
 ### The new search is unmeasured beyond well-known narrations
-Since 2026-12-26 ([[adr-028-plan-search-read]]). `search-eval.ts` checks whether 38 questions find a
-narration any student would expect; it says nothing about the rest of the evidence and nobody
+Since 2026-12-26 ([[adr-028-plan-search-read]]). `search-eval.ts` checks whether 39 questions find a
+narration any student would expect (38 did, 34 before; `eval/reports/2026-12-26-search-comparison.md`); it says nothing about the rest of the evidence and nobody
 qualified has reviewed it. Unmeasured: how often the reader wrongly **rejects** a good hadith (it is
-then lost to the answer), its judgement in Urdu and Arabic, the rank weights, and the added wait.
+then lost to the answer), its judgement in Urdu and Arabic, and the rank weights.
 Parallel narrations are not grouped, so one hadith in three collections can take three of five
 places. Fix: the gold set (B1), then a parallels table.
 

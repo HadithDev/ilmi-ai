@@ -127,14 +127,18 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
     model: MODELS.DEEPSEEK_V4_1_FLASH,
     fallback: MODELS.GLM_5_3_FLASH,
     maxTokens: 800,
-    effort: "low",
+    // No thinking: see `reflection`.
+    effort: null,
     stream: false,
   },
   reflection: {
     model: MODELS.DEEPSEEK_V4_1_FLASH,
     fallback: MODELS.GLM_5_3_FLASH,
     maxTokens: 1_000,
-    effort: "low",
+    // No thinking. At low effort DeepSeek spent its whole cap thinking on 13 of
+    // about 43 readings and returned nothing; without it the reading was as
+    // accurate and 5 times faster (eval/reports/2026-12-26-search-comparison.md).
+    effort: null,
     stream: false,
   },
   route: {

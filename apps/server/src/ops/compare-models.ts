@@ -166,6 +166,8 @@ function candidateOverrides(): Partial<Record<Job, string>> {
   return out;
 }
 
+const middle = (xs: readonly number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+
 async function compare(base: Env) {
   const candidate = candidateOverrides();
   const prices = priceMap(await catalogue(base.OPENROUTER_API_KEY));
@@ -185,9 +187,10 @@ async function compare(base: Env) {
     { name: "live", overrides: live },
     { name: "candidate", overrides: { ...live, ...candidate } },
   ];
-  const summary: Record<string, { cost: number; ms: number; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number>; servedBy: Record<string, number> }> = {};
+  const summary: Record<string, { cost: number; ms: number; steps: Record<string, number[]>; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number>; servedBy: Record<string, number> }> = {};
 
-  for (const config of configs) {
+  // Side by side, so a run takes as long as one of them.
+  await Promise.all(configs.map(async (config) => {
     const calls: Call[] = [];
     const env: Env = {
       ...base,
@@ -198,7 +201,7 @@ async function compare(base: Env) {
       MODEL_GENERATION: config.overrides.generation,
     } as Env;
     const container = createContainer(env, { wrapLlm: metered(calls, config.overrides) });
-    const s = (summary[config.name] = { cost: 0, ms: 0, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
+    const s = (summary[config.name] = { cost: 0, ms: 0, steps: {}, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
 
     let conversationId = randomUUID();
     for (const [i, q] of QUESTIONS.entries()) {
@@ -229,6 +232,9 @@ async function compare(base: Env) {
       s.cost += cost;
       s.ms += ms;
       if (response?.route === q.expect) s.routedRight += 1;
+      for (const step of response?.trail ?? []) {
+        if (step.durationMs !== undefined) (s.steps[`${step.kind}:${response!.depth}`] ??= []).push(step.durationMs / 1000);
+      }
 
       let badQuotes: string[] = [];
       if (response && response.citations.length > 0) {
@@ -262,7 +268,7 @@ async function compare(base: Env) {
       );
     }
     await container.shutdown();
-  }
+  }));
 
   for (const [name, s] of Object.entries(summary)) {
     console.log(
@@ -272,6 +278,7 @@ async function compare(base: Env) {
         total_cost_usd: +s.cost.toFixed(4),
         avg_cost_usd: +(s.cost / QUESTIONS.length).toFixed(5),
         avg_seconds: +(s.ms / QUESTIONS.length / 1000).toFixed(1),
+        median_step_seconds: Object.fromEntries(Object.entries(s.steps).map(([k, v]) => [k, +middle(v).toFixed(1)])),
         routed_as_expected: `${s.routedRight}/${QUESTIONS.length}`,
         answers_with_unverified_quotes: s.quoteFails,
         errors: s.errors,

@@ -168,8 +168,7 @@ How to read it: routing accuracy and quote failures decide whether a candidate i
 latency decide whether it is worth it; the printed answers, read by a person who reads Urdu and
 Arabic, decide quality, which the summary cannot. The expected routes are the first labelled routing
 set we have and are small ([[known-issues]]). Concurrency group `compare-models`, so two runs queue.
-Not built: storing results, or a baseline to diff against. The 2026-12-12 runs are written up in
-`eval/reports/2026-12-12-model-comparison.md`.
+Not built: storing results, or a baseline to diff against. Write-ups: `eval/reports/`.
 
 ## Harvest the question bank
 
