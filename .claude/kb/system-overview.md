@@ -55,6 +55,9 @@ Postgres: narrations, enrichment output, accounts, conversations, feedback, ques
 Qdrant:   vectors only                                                      ← derived, rebuildable from Postgres
 ```
 
+Every model is open-weight and reached through OpenRouter, each job with an open fallback
+([[adr-027-open-models-only]]; the list is in [[retrieval]], "Models per step").
+
 ## The four rules
 
 Stated in full in `CLAUDE.md`; repeated here because everything else follows from them.

@@ -4,7 +4,7 @@
  * In memory rather than in a vector store: a harvest is a few tens of thousands
  * of short questions, re-embedded from scratch each run for well under a cent
  * (bge-m3 at $0.01 per million tokens), so nothing needs to persist a vector
- * and nothing in retrieval should be able to find one. See adr-021.
+ * and nothing in retrieval should be able to find one. See adr-023.
  */
 
 import { clusterPopularity } from "./text.ts";

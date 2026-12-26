@@ -1,7 +1,15 @@
 # Model comparison, 2026-12-12
 
+> Historical: the Claude baseline below no longer exists. Since `adr-027` (2026-12-26) comparison runs use the live models as the baseline.
+
 Decision this fed: `.claude/kb/decisions/adr-019-glm-writer-and-models-in-repo.md`. Procedure:
 `.claude/kb/delivery/runbooks.md`, "Compare models side by side".
+
+> **Correction, 2026-12-26: the GLM 5.4 results are not GLM's.** In run 2, GLM refused all 19 concise
+> answers ("Reasoning is mandatory for this endpoint and cannot be disabled"), the Opus 5.5 fallback
+> wrote them, and the tool labelled and priced them as GLM. Only the four detailed answers are
+> GLM's. Its $0.28, 8 referrals, 241 words and 13.0 s are mostly Opus. In runs 1 and 3 the writers
+> served every call; a few router, judge and small-talk calls fell back to Haiku. See `adr-027`.
 
 ## Method
 

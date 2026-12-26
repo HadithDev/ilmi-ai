@@ -77,9 +77,8 @@ NEEDED = {
     "OPENROUTER_API_KEY": "ilmi-server, ilmi-enrich  — chat AND embeddings",
 }
 
-# Not needed, and deliberately not listed: ANTHROPIC_API_KEY. Read only when
-# LLM_PROVIDER=anthropic, which nothing sets. It appears under "also present,
-# unused" if you keep it in the secret, which is fine.
+# ANTHROPIC_API_KEY is deliberately not listed: nothing reads it (adr-027). It
+# appears under "also present, unused" until it is removed from the secret.
 
 d = json.load(sys.stdin)
 have = set(d)

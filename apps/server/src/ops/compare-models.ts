@@ -8,8 +8,9 @@
  *                         output and reasoning are supported. Run this first
  *                         — model ids are guessable and frequently wrong.
  *   COMPARE_MODE=compare  The question set below through the full agent
- *                         twice: once on the Claude defaults, once with the
- *                         CANDIDATE_MODEL_<JOB> overrides. Prints each pair
+ *                         twice: once on the live models (the task's own
+ *                         MODEL_<JOB> settings, else the code defaults), once
+ *                         with the CANDIDATE_MODEL_<JOB> overrides on top. Prints each pair
  *                         and a summary of cost, latency, routing and
  *                         quotation failures.
  *
@@ -72,20 +73,37 @@ const QUESTIONS: Array<Pick<AskRequest, "question" | "language" | "depth"> & { e
 
 interface Call {
   job: Job;
+  /** The model that really answered, after any fallback. */
   model: string;
+  /** False when a fallback answered: that text says nothing about the candidate. */
+  asConfigured: boolean;
   inputTokens: number;
   outputTokens: number;
+  /** Billed, when OpenRouter reports it; else priced from the catalogue. */
+  costUsd?: number | undefined;
 }
 
-/** Records every model call so cost can be priced per model, not guessed. */
+/**
+ * Records every model call against the model that served it.
+ *
+ * It used to record the configured model. In the 2026-12-12 comparison GLM 5.4
+ * refused all 19 concise answers, Opus 5.5 wrote them, and they were read and
+ * priced as GLM's, which is how GLM was chosen (adr-027).
+ */
 function metered(calls: Call[], overrides: Partial<Record<Job, string>>) {
   return (llm: LlmClient): LlmClient => {
-    const modelOf = (req: LlmRequest) => (req.preferDefault ? defaultOpenRouterModel(req.job) : overrides[req.job] ?? defaultOpenRouterModel(req.job));
+    const configured = (job: Job) => overrides[job] ?? defaultOpenRouterModel(job);
     const wrap = (req: LlmRequest): LlmRequest => ({
       ...req,
-      onUsage: (u) => {
-        calls.push({ job: req.job, model: modelOf(req), ...u });
-        req.onUsage?.(u);
+      onUsage: (u, served) => {
+        calls.push({
+          job: req.job,
+          model: served.model,
+          asConfigured: served.model === configured(req.job),
+          costUsd: served.costUsd,
+          ...u,
+        });
+        req.onUsage?.(u, served);
       },
     });
     return {
@@ -117,7 +135,8 @@ function priceMap(models: Array<Record<string, unknown>>): Map<string, Price> {
 
 async function list(env: Env) {
   const models = await catalogue(env.OPENROUTER_API_KEY);
-  const wanted = /^(anthropic\/claude-(haiku|sonnet|opus)|deepseek\/|moonshotai\/|z-ai\/|qwen\/qwen3|google\/gemini-[0-9.]+-flash|mistralai\/mistral-(medium|small))/;
+  // Open-weight families only (adr-027).
+  const wanted = /^(deepseek\/|moonshotai\/|z-ai\/|qwen\/|minimax\/|mistralai\/|xiaomi\/|stepfun\/|nvidia\/nemotron|google\/gemma|openai\/gpt-oss)/;
   const rows = models
     .filter((m) => wanted.test(String(m["id"])))
     .map((m) => {
@@ -151,18 +170,24 @@ async function compare(base: Env) {
   const candidate = candidateOverrides();
   const prices = priceMap(await catalogue(base.OPENROUTER_API_KEY));
   for (const [job, id] of Object.entries(candidate)) {
-    if (!prices.has(id)) console.log(`WARN unknown model id for ${job}: ${id} (calls will fall back to Claude)`);
+    if (!prices.has(id)) console.log(`WARN unknown model id for ${job}: ${id} (calls will use the job's fallback)`);
   }
 
+  // The baseline is whatever the service runs now, so a run never spends on a
+  // model nobody uses; the candidate changes only the jobs it names.
+  const live: Partial<Record<Job, string>> = {};
+  if (base.MODEL_ROUTE) live.route = base.MODEL_ROUTE;
+  if (base.MODEL_QUICK) live.quick = base.MODEL_QUICK;
+  if (base.MODEL_REFLECTION) live.reflection = base.MODEL_REFLECTION;
+  if (base.MODEL_GENERATION) live.generation = base.MODEL_GENERATION;
   const configs: Array<{ name: string; overrides: Partial<Record<Job, string>> }> = [
-    { name: "claude", overrides: {} },
-    { name: "candidate", overrides: candidate },
+    { name: "live", overrides: live },
+    { name: "candidate", overrides: { ...live, ...candidate } },
   ];
-  const summary: Record<string, { cost: number; ms: number; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number> }> = {};
+  const summary: Record<string, { cost: number; ms: number; routedRight: number; quoteFails: number; errors: number; byJob: Record<string, number>; servedBy: Record<string, number> }> = {};
 
   for (const config of configs) {
     const calls: Call[] = [];
-    // Defaults cleared for the baseline so a live MODEL_* setting cannot leak in.
     const env: Env = {
       ...base,
       MODEL_ROUTE: config.overrides.route,
@@ -171,7 +196,7 @@ async function compare(base: Env) {
       MODEL_GENERATION: config.overrides.generation,
     } as Env;
     const container = createContainer(env, { wrapLlm: metered(calls, config.overrides) });
-    const s = (summary[config.name] = { cost: 0, ms: 0, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number> });
+    const s = (summary[config.name] = { cost: 0, ms: 0, routedRight: 0, quoteFails: 0, errors: 0, byJob: {} as Record<string, number>, servedBy: {} as Record<string, number> });
 
     let conversationId = randomUUID();
     for (const [i, q] of QUESTIONS.entries()) {
@@ -193,8 +218,11 @@ async function compare(base: Env) {
       const mine = calls.slice(before);
       const cost = mine.reduce((sum, c) => {
         const p = prices.get(c.model) ?? { prompt: 0, completion: 0 };
-        s.byJob[c.job] = (s.byJob[c.job] ?? 0) + c.inputTokens * p.prompt + c.outputTokens * p.completion;
-        return sum + c.inputTokens * p.prompt + c.outputTokens * p.completion;
+        const usd = c.costUsd ?? c.inputTokens * p.prompt + c.outputTokens * p.completion;
+        s.byJob[c.job] = (s.byJob[c.job] ?? 0) + usd;
+        const key = `${c.job}:${c.model}${c.asConfigured ? "" : " (FALLBACK)"}`;
+        s.servedBy[key] = (s.servedBy[key] ?? 0) + 1;
+        return sum + usd;
       }, 0);
       s.cost += cost;
       s.ms += ms;
@@ -246,6 +274,7 @@ async function compare(base: Env) {
         answers_with_unverified_quotes: s.quoteFails,
         errors: s.errors,
         cost_by_job_usd: Object.fromEntries(Object.entries(s.byJob).map(([k, v]) => [k, +v.toFixed(4)])),
+        calls_served_by: s.servedBy,
       })}`,
     );
   }

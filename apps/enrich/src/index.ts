@@ -42,9 +42,7 @@ const log = (level: "info" | "warn" | "error", message: string, fields: object =
 
 
 const llm = createModelClient({
-  provider: env.LLM_PROVIDER,
   openrouterApiKey: env.OPENROUTER_API_KEY,
-  anthropicApiKey: env.ANTHROPIC_API_KEY,
   appName: "Ilmi AI",
 });
 

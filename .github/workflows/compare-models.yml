@@ -10,7 +10,7 @@ name: Compare models
 #                 without running anything. Needs logs:GetLogEvents on
 #                 /ecs/ilmi-server for githubActionsDeployRole, which the
 #                 first run on 2026-12-12 found missing.
-#   mode=compare  30 questions through the full agent on the Claude defaults
+#   mode=compare  30 questions through the full agent on the live models
 #                 and again on the candidate models. Spends model credit
 #                 (about 60 answers).
 #
@@ -35,7 +35,7 @@ on:
         type: choice
         options: [list, compare]
       route:
-        description: Candidate model id for the router (blank keeps Claude)
+        description: Candidate model id for the router (blank keeps the live model)
         required: false
       quick:
         description: Candidate for small-talk and no-evidence replies

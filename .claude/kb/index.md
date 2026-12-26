@@ -77,12 +77,13 @@ does not serve the current phase does not go in.
 | [[adr-014-token-allowance]] | The daily allowance is tokens, summed from the messages table |
 | [[adr-015-telegram-public-bot]] | Telegram is a public bot: per-user allowance plus a channel ceiling, private chats, answered out of band |
 | [[adr-016-open-source-ci-security-gates]] | Open-source scanners gate every deploy; no paid GitHub Advanced Security |
-| [[adr-017-route-before-retrieving]] | A Haiku router picks chat / general / evidence before any search; depth is concise or detailed |
-| [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison, Claude as fallback |
+| [[adr-017-route-before-retrieving]] | A router model picks chat / general / evidence before any search; depth is concise or detailed |
+| [[adr-018-open-models-per-job]] | The model is chosen per job by env var; open models only after a 30-question comparison (Claude fallback superseded by 025) |
 | [[adr-019-glm-writer-and-models-in-repo]] | GLM 5.4 writes the answers; the model per step is set in `infra/ecs/models.json` and applied at deploy |
 | [[adr-023-question-bank-in-ilmi]] | The harvested question bank lives in Ilmi's Postgres, never in a vector index; carved out of ADR-022 |
 | [[adr-024-tafsir-lives-in-ilmi]] | Tafsir lives in Ilmi's database; QUL's is imported here; Muslim Tube reads tafsir from Ilmi |
 | [[adr-026-tafsir-import-append-only]] | Tafsir is imported append-only from a committed manifest of QUL links, checked by md5, one verified transaction per edition |
+| [[adr-027-open-models-only]] | No Claude anywhere: open default and open fallback for every job, OpenRouter the only provider |
 
 ## Related
 

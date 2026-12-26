@@ -49,7 +49,7 @@ $0.40/month instead of $5.20.
 
 ```
 aws secretsmanager create-secret --name ilmi/backend/secrets --region us-east-2 \
-  --secret-string '{"NEO4J_PASSWORD":"…","ANTHROPIC_API_KEY":"…","DATABASE_URL":"…","TELEGRAM_BOT_TOKEN":"…"}'
+  --secret-string '{"DATABASE_URL":"…","OPENROUTER_API_KEY":"…","SESSION_SECRET":"…","TELEGRAM_BOT_TOKEN":"…"}'
 ```
 
 **Do not share `hadith/backend/secrets`.** The upstream application logs its full database config —

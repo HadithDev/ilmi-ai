@@ -1,5 +1,5 @@
 /**
- * The question-bank harvest (adr-021), run as a one-off ECS task on the
+ * The question-bank harvest (adr-023), run as a one-off ECS task on the
  * deployed ilmi-server image. Triggered by `.github/workflows/harvest-questions.yml`;
  * everything it prints lands in that workflow's log.
  *

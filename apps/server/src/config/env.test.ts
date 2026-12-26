@@ -22,31 +22,19 @@ const BASE = {
 } as const;
 
 describe("loadEnv", () => {
-  it("boots with no ANTHROPIC_API_KEY at all", () => {
-    // The whole point. OpenRouter serves every model call and every
-    // embedding; a second vendor's credential is not a precondition.
+  it("boots on OpenRouter alone", () => {
+    // OpenRouter serves every model call and every embedding.
     const env = loadEnv({ ...BASE });
     expect(env.LLM_PROVIDER).toBe("openrouter");
-    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
-  it("requires ANTHROPIC_API_KEY only when that provider is selected", () => {
-    expect(() => loadEnv({ ...BASE, LLM_PROVIDER: "anthropic" })).toThrow(
-      /LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY/,
-    );
-    expect(() =>
-      loadEnv({ ...BASE, LLM_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" }),
-    ).not.toThrow();
+  it("refuses the removed Anthropic provider rather than ignoring it", () => {
+    expect(() => loadEnv({ ...BASE, LLM_PROVIDER: "anthropic" })).toThrow();
   });
 
-  it("requires OPENROUTER_API_KEY even when the provider is Anthropic", () => {
-    // Embeddings have one adapter. Selecting Anthropic for model calls does
-    // not give the embedder a provider — it would receive `undefined` and
-    // fail on the first question instead of at boot.
+  it("requires OPENROUTER_API_KEY", () => {
     const { OPENROUTER_API_KEY: _omitted, ...withoutKey } = BASE;
-    expect(() =>
-      loadEnv({ ...withoutKey, LLM_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "sk-ant-test" }),
-    ).toThrow(/OPENROUTER_API_KEY is required regardless of LLM_PROVIDER/);
+    expect(() => loadEnv({ ...withoutKey })).toThrow(/OPENROUTER_API_KEY is required/);
   });
 
   it("narrows OPENROUTER_API_KEY to a string for consumers", () => {

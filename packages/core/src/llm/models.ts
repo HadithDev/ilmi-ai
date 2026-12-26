@@ -5,31 +5,58 @@
  * to one model wastes money at the bottom and quality at the top, so each job
  * names its own model and request shape here rather than at the call site.
  *
- * The per-model capability flags matter: request parameters are not uniform
- * across the family, and sending an unsupported one is a 400, not a warning.
+ * Every model is reached through OpenRouter, which forwards a parameter to
+ * the providers that understand it and ignores it elsewhere.
  */
 
-/** Models this system uses. Add a model here before using it anywhere. */
+/**
+ * OpenRouter model ids. Open-weight models only: the owner ruled out Claude
+ * on 2026-12-26 over its cost. Most of that cost was reached by accident, as
+ * the fallback for a writer that was refusing the request (adr-027).
+ *
+ * Prices per million tokens in/out, OpenRouter catalogue 2026-12-26.
+ */
 export const MODELS = {
-  /** Frontier reasoning. Adaptive thinking and effort control. */
-  OPUS_5: "claude-opus-5",
-  /** Fast and cheap. No adaptive thinking, no effort parameter. */
-  HAIKU_4_5: "claude-haiku-4-5",
+  /** Writer. Chosen over DeepSeek V4 Pro and Kimi K3.1 Pro for keeping the
+   *  answer's careful shape in English, Urdu and Arabic (adr-019). $1.40/$4.40. */
+  GLM_5_4: "z-ai/glm-5.4",
+  /** Second writer, used only when GLM 5.4 fails. Tested in the same
+   *  comparison; another vendor, so one provider's outage is not both. $0.30/$8.00. */
+  KIMI_K3_1_PRO: "moonshotai/kimi-k3.1-pro",
+  /** Router and small talk. Strict JSON through OpenRouter. $0.075/$0.25. */
+  GLM_5_3_FLASH: "z-ai/glm-5.3-flash",
+  /** Relevance judge, search planner, enrichment. $0.05/$0.24. */
+  DEEPSEEK_V4_1_FLASH: "deepseek/deepseek-v4.1-flash",
 } as const;
 
 export type ModelId = (typeof MODELS)[keyof typeof MODELS];
 
 /**
- * What each model accepts.
+ * Models that refuse `reasoning: {enabled: false}` with HTTP 400 "Reasoning is
+ * mandatory for this endpoint and cannot be disabled" (catalogue field
+ * `reasoning.mandatory`, 2026-12-26). They are asked for low effort instead.
  *
- * `claude-haiku-4-5` predates adaptive thinking and the effort parameter —
- * sending either is rejected. Encoding this as data means the request builder
- * can strip unsupported fields instead of every caller having to remember.
+ * Do not drop this as an optimisation. From 2026-12-13 to 2026-12-26 GLM 5.4
+ * was the configured writer and every concise answer asked it not to reason,
+ * so every one was refused and written by the fallback, then Opus 5.5. In the
+ * 2026-12-12 comparison that was 19 of 19 concise answers.
+ *
+ * The client also learns from the 400, so a model missing here costs one
+ * refused call per process rather than its whole job.
  */
-export const MODEL_CAPABILITIES: Record<ModelId, { adaptiveThinking: boolean; effort: boolean }> = {
-  [MODELS.OPUS_5]: { adaptiveThinking: true, effort: true },
-  [MODELS.HAIKU_4_5]: { adaptiveThinking: false, effort: false },
-};
+export const REASONING_MANDATORY: ReadonlySet<string> = new Set([
+  "z-ai/glm-5.4",
+  "z-ai/glm-5.3-flash",
+  "moonshotai/kimi-k3.2-flash",
+]);
+
+/**
+ * Added to the output cap when a model thinks at low effort, because thinking
+ * is billed and capped as output. Without it the router's 400 tokens were
+ * spent before the JSON began: 7 of 30 routes came back empty on 2026-12-13.
+ * Medium effort gets none: the detailed answer's 6,000 was set to include it.
+ */
+export const LOW_EFFORT_HEADROOM = 2_000;
 
 /** Reasoning depth, for models that support it. Higher costs more and thinks longer. */
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -56,10 +83,21 @@ export type Job =
   | "generation";
 
 export interface JobConfig {
+  /** Default OpenRouter id; `MODEL_<JOB>` replaces it in production. */
   model: ModelId;
+  /**
+   * Tried once when the model fails for any reason but credit. Always another
+   * vendor, so one provider's outage is not both, and never Claude: a
+   * fallback is still a bill (adr-027).
+   */
+  fallback: ModelId;
   maxTokens: number;
-  /** Omitted for models that reject it. */
-  effort?: Effort;
+  /**
+   * How hard to think; `null` asks for none, and a model that cannot turn it
+   * off gets "low" (`REASONING_MANDATORY`). Always stated: left out, the open
+   * models default to high or max.
+   */
+  effort: Effort | null;
   /** Streaming is required for large `maxTokens` — a non-streaming request
    *  with a high cap risks an HTTP timeout before the first byte. */
   stream: boolean;
@@ -67,28 +105,38 @@ export interface JobConfig {
 
 export const JOB_CONFIG: Record<Job, JobConfig> = {
   enrichment: {
-    model: MODELS.HAIKU_4_5,
+    model: MODELS.DEEPSEEK_V4_1_FLASH,
+    fallback: MODELS.GLM_5_3_FLASH,
     maxTokens: 8_000,
+    effort: null,
     stream: false,
   },
   query_transform: {
-    model: MODELS.HAIKU_4_5,
+    model: MODELS.GLM_5_3_FLASH,
+    fallback: MODELS.DEEPSEEK_V4_1_FLASH,
     maxTokens: 1_000,
+    effort: null,
     stream: false,
   },
   reflection: {
-    model: MODELS.HAIKU_4_5,
+    model: MODELS.DEEPSEEK_V4_1_FLASH,
+    fallback: MODELS.GLM_5_3_FLASH,
     maxTokens: 1_000,
+    effort: "low",
     stream: false,
   },
   route: {
-    model: MODELS.HAIKU_4_5,
+    model: MODELS.GLM_5_3_FLASH,
+    fallback: MODELS.DEEPSEEK_V4_1_FLASH,
     maxTokens: 400,
+    effort: "low",
     stream: false,
   },
   quick: {
-    model: MODELS.HAIKU_4_5,
+    model: MODELS.GLM_5_3_FLASH,
+    fallback: MODELS.DEEPSEEK_V4_1_FLASH,
     maxTokens: 700,
+    effort: null,
     stream: true,
   },
   /**
@@ -102,7 +150,8 @@ export const JOB_CONFIG: Record<Job, JobConfig> = {
    * for a one-line reply is what made the small question fail first.
    */
   generation: {
-    model: MODELS.OPUS_5,
+    model: MODELS.GLM_5_4,
+    fallback: MODELS.KIMI_K3_1_PRO,
     maxTokens: 6_000,
     effort: "medium",
     stream: true,

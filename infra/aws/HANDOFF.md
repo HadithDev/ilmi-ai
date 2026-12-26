@@ -158,11 +158,8 @@ boot on a Zod `ConfigError`.**
 | `SESSION_SECRET` | server | **min 32 chars.** Not signing anything yet; required so no environment reaches production without one |
 | `OPENROUTER_API_KEY` | server, enrich | **required.** Serves both chat and embeddings; the embedder has no other adapter, so `loadEnv` demands it whatever `LLM_PROVIDER` is set to |
 
-`ANTHROPIC_API_KEY` is **not** in this list. It was, and it should not have been: nothing reads it
-unless `LLM_PROVIDER=anthropic`, which nothing sets, and `ingest` has no model call of any kind.
-Requiring it cost `ilmi-server` and `ilmi-ingest` their first boot — ECS reported *did not contain
-json key ANTHROPIC_API_KEY* and placed no task. It is optional in config and absent from both task
-definitions. Adding it back to the secret is harmless; requiring it is not.
+`ANTHROPIC_API_KEY` is **not** in this list and nothing reads it: Ilmi uses open models through
+OpenRouter only (`adr-027`). Remove it from the secret if it is still there.
 
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` were added to the secret on 2026-12-12 (by the
 operator; not verified from here) and are declared in `infra/ecs/ilmi-server.json` again, for the
