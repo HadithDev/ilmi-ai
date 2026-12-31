@@ -45,7 +45,7 @@ applies where the variable is absent.
 
 **That number is the `free` plan.** Since 2026-12-31 Muslim Tube also sends `X-Ilmi-Plan`
 ([[adr-031-reader-plan-from-the-channel]]): `plus` reads `MUSLIMTUBE_PLUS_DAILY_TOKENS` (default
-300,000, a placeholder), `unlimited` (Muslim Tube's admins) has no per-reader limit but is still
+500,000 — Plus is $4.99 a month, operator's choice 2026-12-31), `unlimited` (Muslim Tube's admins) has no per-reader limit but is still
 counted, and anything else — including no header — is `free`. `/status` answers with `plan`, and
 `limit`/`remaining` are `null` for `unlimited`. A refusal says to upgrade only on `free`.
 

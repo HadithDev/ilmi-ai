@@ -27,7 +27,7 @@ Muslim Tube's server sends **`X-Ilmi-Plan: free | plus | unlimited`** on every c
 | plan | daily tokens |
 |---|---|
 | `free` | `MUSLIMTUBE_DAILY_TOKENS` |
-| `plus` | `MUSLIMTUBE_PLUS_DAILY_TOKENS` (default 300,000, a placeholder until Plus is priced) |
+| `plus` | `MUSLIMTUBE_PLUS_DAILY_TOKENS` (default 500,000, set 2026-12-31 when Plus was priced at $4.99 a month) |
 | `unlimited` | no per-reader limit |
 
 - **Fails closed.** Absent, empty, a different case or a typo all read as `free`. A Muslim Tube

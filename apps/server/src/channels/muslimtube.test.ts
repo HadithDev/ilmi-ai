@@ -86,11 +86,11 @@ describe("parsePlan", () => {
 });
 
 describe("limitForPlan", () => {
-  const env = { MUSLIMTUBE_DAILY_TOKENS: 60_000, MUSLIMTUBE_PLUS_DAILY_TOKENS: 300_000 };
+  const env = { MUSLIMTUBE_DAILY_TOKENS: 60_000, MUSLIMTUBE_PLUS_DAILY_TOKENS: 500_000 };
 
   test("maps each plan to its own limit, and unlimited to none", () => {
     expect(limitForPlan("free", env)).toBe(60_000);
-    expect(limitForPlan("plus", env)).toBe(300_000);
+    expect(limitForPlan("plus", env)).toBe(500_000);
     expect(limitForPlan("unlimited", env)).toBeNull();
   });
 });
