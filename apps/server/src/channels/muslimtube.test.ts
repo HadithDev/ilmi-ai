@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { authenticate } from "./muslimtube.ts";
+import { authenticate, limitForPlan, parsePlan } from "./muslimtube.ts";
 
 const KEY = "s3cret-service-key";
 const bearer = (value: string) => `Bearer ${value}`;
@@ -64,5 +64,33 @@ describe("authenticate", () => {
     // let two channels collide in the database.
     const owner = authenticate(bearer(KEY), "mt:42", KEY);
     expect(owner).toEqual({ kind: "external", subject: "mt:42" });
+  });
+});
+
+describe("parsePlan", () => {
+  test("reads the three plans by exact name", () => {
+    expect(parsePlan("free")).toBe("free");
+    expect(parsePlan("plus")).toBe("plus");
+    expect(parsePlan("unlimited")).toBe("unlimited");
+  });
+
+  test("fails closed to free on anything else", () => {
+    // A Muslim Tube deploy without the header, or with a typo in it, must not
+    // hand every reader an unlimited allowance.
+    expect(parsePlan(undefined)).toBe("free");
+    expect(parsePlan("")).toBe("free");
+    expect(parsePlan("Unlimited")).toBe("free");
+    expect(parsePlan(" unlimited")).toBe("free");
+    expect(parsePlan("admin")).toBe("free");
+  });
+});
+
+describe("limitForPlan", () => {
+  const env = { MUSLIMTUBE_DAILY_TOKENS: 60_000, MUSLIMTUBE_PLUS_DAILY_TOKENS: 300_000 };
+
+  test("maps each plan to its own limit, and unlimited to none", () => {
+    expect(limitForPlan("free", env)).toBe(60_000);
+    expect(limitForPlan("plus", env)).toBe(300_000);
+    expect(limitForPlan("unlimited", env)).toBeNull();
   });
 });

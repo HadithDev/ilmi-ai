@@ -1,6 +1,6 @@
 ---
 title: Channels — how another product asks Ilmi a question
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 # Channels
@@ -26,6 +26,7 @@ no account for them — see [[adr-013-external-channel-subjects]].
 browser ──▶ Muslim Tube API ──▶ Ilmi /channels/muslimtube/*
                                 Authorization: Bearer <MUSLIMTUBE_CHANNEL_KEY>
                                 X-Ilmi-Subject: mt:<their user id>
+                                X-Ilmi-Plan: free | plus | unlimited
 ```
 
 Both headers are required, and a request carrying the key with no subject is **refused**. It is not
@@ -41,6 +42,12 @@ a dozen answers a day stops a reader who is still working out what Ilmi is for, 
 more than that takes. A product decision, not a measured ceiling — see
 [[adr-014-token-allowance]]. The running service sets it explicitly, so the code default only
 applies where the variable is absent.
+
+**That number is the `free` plan.** Since 2026-12-31 Muslim Tube also sends `X-Ilmi-Plan`
+([[adr-031-reader-plan-from-the-channel]]): `plus` reads `MUSLIMTUBE_PLUS_DAILY_TOKENS` (default
+300,000, a placeholder), `unlimited` (Muslim Tube's admins) has no per-reader limit but is still
+counted, and anything else — including no header — is `free`. `/status` answers with `plan`, and
+`limit`/`remaining` are `null` for `unlimited`. A refusal says to upgrade only on `free`.
 
 ### The answer language
 

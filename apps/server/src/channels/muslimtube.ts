@@ -22,7 +22,9 @@ import {
   ValidationError,
   allowanceFor,
   assertWithinDailyTokens,
+  dayStart,
   ownedBy,
+  tokensUsedToday,
   schema,
   type ConversationOwner,
 } from "@ilmi/core";
@@ -122,6 +124,66 @@ muslimtube.use("*", async (c, next) => {
   await next();
 });
 
+/**
+ * The plans Muslim Tube may assign a reader. See ADR-031.
+ *
+ * Ilmi does not know who Muslim Tube's admins or subscribers are and must not
+ * learn: it holds no account for these people. Muslim Tube already vouches for
+ * *who* is asking with the subject header, under the channel key; the plan is
+ * the same kind of claim, made by the same authenticated caller, about the
+ * same person. A caller able to forge the plan could already forge the
+ * subject, so the header widens nothing that the key did not already grant.
+ */
+export type MuslimTubePlan = "free" | "plus" | "unlimited";
+
+/**
+ * Read `X-Ilmi-Plan`, failing closed.
+ *
+ * Exact-string match, and anything else — absent, empty, a typo, a different
+ * case — is `free`. A Muslim Tube deploy that predates the header, or one
+ * that sends it wrong, must cost the reader their bigger allowance rather
+ * than hand every reader an unlimited one.
+ */
+export function parsePlan(header: string | undefined): MuslimTubePlan {
+  if (header === "plus") return "plus";
+  if (header === "unlimited") return "unlimited";
+  return "free";
+}
+
+/** The daily token limit for a plan; null means no per-reader limit. */
+export function limitForPlan(
+  plan: MuslimTubePlan,
+  env: { MUSLIMTUBE_DAILY_TOKENS: number; MUSLIMTUBE_PLUS_DAILY_TOKENS: number },
+): number | null {
+  if (plan === "unlimited") return null;
+  if (plan === "plus") return env.MUSLIMTUBE_PLUS_DAILY_TOKENS;
+  return env.MUSLIMTUBE_DAILY_TOKENS;
+}
+
+/**
+ * Refuse if this reader's plan has spent today's allowance.
+ *
+ * An unlimited reader is never refused, but their answers are still written
+ * to `messages` with their token counts by `persist` — the ledger is the
+ * messages table, so what an admin spends stays visible to the same query
+ * that bills everyone else. Only a free reader is told an upgrade exists:
+ * there is nothing above `plus` to buy.
+ */
+async function assertPlanAllows(
+  db: Parameters<typeof assertWithinDailyTokens>[0],
+  me: ConversationOwner,
+  plan: MuslimTubePlan,
+  env: { MUSLIMTUBE_DAILY_TOKENS: number; MUSLIMTUBE_PLUS_DAILY_TOKENS: number },
+): Promise<void> {
+  const limit = limitForPlan(plan, env);
+  if (limit === null) return;
+  await assertWithinDailyTokens(db, me, limit, new Date(), { upgradeable: plan === "free" });
+}
+
+function plan(c: { req: { header: (name: string) => string | undefined } }): MuslimTubePlan {
+  return parsePlan(c.req.header("x-ilmi-plan"));
+}
+
 function owner(c: { get: (k: "channelOwner") => ConversationOwner | null }): ConversationOwner {
   const value = c.get("channelOwner");
   if (!value) throw new Error("channel route reached without an owner");
@@ -143,14 +205,34 @@ async function parseAsk(body: unknown) {
 /** What this subject may still spend today, for the composer to show. */
 muslimtube.get("/status", async (c) => {
   const { db, env } = c.get("container");
-  const allowance = await allowanceFor(db, owner(c), env.MUSLIMTUBE_DAILY_TOKENS);
+  const me = owner(c);
+  const readerPlan = plan(c);
+  const limit = limitForPlan(readerPlan, env);
+
+  if (limit === null) {
+    // No limit, but still the real figure spent: an admin watching their own
+    // usage is how an expensive question gets noticed before the bill does.
+    const now = new Date();
+    return c.json({
+      plan: readerPlan,
+      limit: null,
+      used: await tokensUsedToday(db, me, now),
+      remaining: null,
+      resetsAt: new Date(dayStart(now).getTime() + 24 * 60 * 60 * 1000).toISOString(),
+      upgradeHint: null,
+    });
+  }
+
+  const allowance = await allowanceFor(db, me, limit);
   return c.json({
+    plan: readerPlan,
     ...allowance,
     resetsAt: allowance.resetsAt.toISOString(),
     // Stated by the side that owns the limit, so the channel does not have to
-    // invent wording for a refusal it did not decide on.
+    // invent wording for a refusal it did not decide on. Only a free reader
+    // has something to upgrade to.
     upgradeHint:
-      allowance.remaining > 0
+      allowance.remaining > 0 || readerPlan !== "free"
         ? null
         : "You have used today's allowance. Upgrade for a larger daily limit.",
   });
@@ -161,7 +243,7 @@ muslimtube.post("/ask", async (c) => {
   const { agent, db, env } = c.get("container");
   const me = owner(c);
 
-  await assertWithinDailyTokens(db, me, env.MUSLIMTUBE_DAILY_TOKENS);
+  await assertPlanAllows(db, me, plan(c), env);
 
   const conversationId = await resolveConversation(db, me, request, CHANNEL);
   const response = await agent.answer(request, conversationId);
@@ -178,7 +260,7 @@ muslimtube.post("/ask/stream", async (c) => {
   // Before the stream opens, so a refusal is an HTTP status the channel can
   // turn into a form error. Once SSE has begun the only way to report is
   // in-band, where Muslim Tube's composer is already reading deltas.
-  await assertWithinDailyTokens(db, me, env.MUSLIMTUBE_DAILY_TOKENS);
+  await assertPlanAllows(db, me, plan(c), env);
 
   const conversationId = await resolveConversation(db, me, request, CHANNEL);
 
