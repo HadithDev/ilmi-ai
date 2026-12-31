@@ -208,11 +208,12 @@ const EnvSchema = z.object({
    * Daily token allowance per Muslim Tube Plus reader — one Muslim Tube marks
    * with `X-Ilmi-Plan: plus` (ADR-031).
    *
-   * 300,000 is three times the free default: a placeholder until Plus is priced,
-   * not a measured figure. Admins are sent as `unlimited` and read no number at
+   * 500,000 is the operator's choice when Plus was priced at $4.99 a month
+   * (2026-12-31). At the measured ~$0.005 per answer, a reader who spends all
+   * of it every day costs roughly what they pay, so raise it with care. Admins are sent as `unlimited` and read no number at
    * all; a reader with no plan header reads `MUSLIMTUBE_DAILY_TOKENS`.
    */
-  MUSLIMTUBE_PLUS_DAILY_TOKENS: z.coerce.number().int().positive().default(300_000),
+  MUSLIMTUBE_PLUS_DAILY_TOKENS: z.coerce.number().int().positive().default(500_000),
 });
 
 /**
