@@ -34,10 +34,16 @@ export class DailyLimitError extends IlmiError {
     readonly limit: number,
     readonly used: number,
     readonly resetsAt: Date,
+    /**
+     * Whether a larger plan exists for this reader. False for a reader already
+     * on the top plan, who would otherwise be told to buy what they have.
+     */
+    readonly upgradeable: boolean = true,
   ) {
     super(
       "You have used today's question allowance. It renews at " +
-        `${resetsAt.toISOString()}. To ask more before then, upgrade your plan.`,
+        `${resetsAt.toISOString()}.` +
+        (upgradeable ? " To ask more before then, upgrade your plan." : ""),
     );
   }
 }
@@ -116,10 +122,16 @@ export async function assertWithinDailyTokens(
   owner: ConversationOwner,
   limit: number,
   now: Date = new Date(),
+  opts: { upgradeable?: boolean } = {},
 ): Promise<Allowance> {
   const allowance = await allowanceFor(db, owner, limit, now);
   if (allowance.remaining <= 0) {
-    throw new DailyLimitError(allowance.limit, allowance.used, allowance.resetsAt);
+    throw new DailyLimitError(
+      allowance.limit,
+      allowance.used,
+      allowance.resetsAt,
+      opts.upgradeable ?? true,
+    );
   }
   return allowance;
 }

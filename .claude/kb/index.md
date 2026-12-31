@@ -1,6 +1,6 @@
 ---
 title: Knowledge base index
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 # Ilmi AI — knowledge base
@@ -87,6 +87,7 @@ does not serve the current phase does not go in.
 | [[adr-028-plan-search-read]] | Plan, search by meaning and word, rank once, read each hadith, look again; why no graph |
 | [[adr-029-deepseek-backs-the-writer]] | GLM 5.4 writes, DeepSeek V4 Pro backs it, a rewrite must be better to replace |
 | [[adr-030-clean-urdu-and-arabic]] | Answers written at temperature 0.3; a word from another language is found and repaired |
+| [[adr-031-reader-plan-from-the-channel]] | Muslim Tube names the reader's plan; admins unlimited, Plus a larger allowance |
 
 ## Related
 

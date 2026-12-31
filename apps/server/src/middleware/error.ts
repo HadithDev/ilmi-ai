@@ -67,7 +67,7 @@ export const errorHandler: ErrorHandler = (error, c) => {
             limit: error.limit,
             used: error.used,
             resetsAt: error.resetsAt.toISOString(),
-            upgradeable: true,
+            upgradeable: error.upgradeable,
           }
         : {}),
     },

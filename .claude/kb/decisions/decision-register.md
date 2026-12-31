@@ -1,6 +1,6 @@
 ---
 title: Decision register — every decision, and what it gave up
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 # Decision register
@@ -40,6 +40,7 @@ advocacy, not a decision record.
 | **Plan the search, search by meaning and by word, rank once against the question, read every hadith before using it, look again for what is missing; no graph** | The owner found the search "not smart enough" on 2026-12-26. A third of the library had no vectors and could not be found; the raw question was often the only query; the five nearest were cited whatever they said. Hadith questions are nearly always one hop, where graphs do not help | Speed (one to three more model calls); a hadith the small reader model wrongly rejects is lost; narrator links; un-enriched hadith are now cited; not BM25 | [[adr-028-plan-search-read]] · supersedes the search half of [[adr-017-route-before-retrieving]] |
 | **GLM 5.4 stays the writer; DeepSeek V4 Pro replaces Kimi K3.1 Pro as backup and rewriter; a rewrite must quote better to replace the answer** | First comparison where each answer was its own model's, 2026-12-26: GLM half the cost and faster, Kimi wrote its private notes into 3 of 27 answers, one of them live | A third vendor behind the writer; DeepSeek's blunter style when it steps in; its rewrites are unmeasured | [[adr-029-deepseek-backs-the-writer]] · supersedes the writer's fallback in [[adr-027-open-models-only]] |
 | **Answers are written at temperature 0.3, and a word from another language triggers the same rewrite as a misquote** | 3 of GLM 5.4's 7 Urdu and Arabic answers on 2026-12-26 had a stray foreign token; no temperature was sent, so it ran at 1, and nothing looked for it | Variety in phrasing; seconds and a second answer whenever the check fires; an English term can be flagged wrongly | [[adr-030-clean-urdu-and-arabic]] |
+| **Muslim Tube names each reader's plan (`free`/`plus`/`unlimited`) in a header; Ilmi maps it to a daily limit** | The operator asked on 2026-12-31 for unlimited tokens for admins and a larger allowance for Muslim Tube Plus; Ilmi holds no directory of roles or payments | Ilmi as the authority on spend: a leaked channel key can now also claim `unlimited`; no channel-wide ceiling for Muslim Tube | [[adr-031-reader-plan-from-the-channel]] |
 
 ## Open questions, not yet decided
 

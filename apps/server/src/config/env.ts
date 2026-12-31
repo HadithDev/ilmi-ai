@@ -203,6 +203,16 @@ const EnvSchema = z.object({
    * traffic and real spend.
    */
   MUSLIMTUBE_DAILY_TOKENS: z.coerce.number().int().positive().default(100_000),
+
+  /**
+   * Daily token allowance per Muslim Tube Plus reader — one Muslim Tube marks
+   * with `X-Ilmi-Plan: plus` (ADR-031).
+   *
+   * 300,000 is three times the free default: a placeholder until Plus is priced,
+   * not a measured figure. Admins are sent as `unlimited` and read no number at
+   * all; a reader with no plan header reads `MUSLIMTUBE_DAILY_TOKENS`.
+   */
+  MUSLIMTUBE_PLUS_DAILY_TOKENS: z.coerce.number().int().positive().default(300_000),
 });
 
 /**
